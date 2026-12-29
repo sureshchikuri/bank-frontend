@@ -6,7 +6,7 @@ import { useAccounts } from "../hooks/data";
 import { Source } from "../components/Common";
 
 import { useAuth } from "../context/session";
-import { type Statement } from "./Accounts";
+import { statementPages, type Statement } from "../statement";
 export { AdminPage } from "./AdminPage";
 export function ReportsPage() {
   const user = useAuth().user,
@@ -68,6 +68,7 @@ export function ReportsPage() {
                   date + "-01",
                   date + "-" + new Date(Date.UTC(y, m, 0)).getUTCDate(),
                 );
+              let expected: number | undefined;
               const lines = ["Date,Reference,Amount"];
               for (let page = 0; ; page++) {
                 const { data: r } = await api.get<Statement>(
@@ -75,6 +76,10 @@ export function ReportsPage() {
                   { params: { ...dates, page, size: 50 }, signal },
                 );
                 signal.throwIfAborted();
+                const pages = statementPages(r, page);
+                if (pages === null || (expected !== undefined && pages !== expected))
+                  throw Error("Statement pagination changed");
+                expected = pages;
                 for (const row of r.content)
                   lines.push(
                     [row.createdAt, row.transactionId, row.amount]
@@ -88,7 +93,7 @@ export function ReportsPage() {
                       )
                       .join(","),
                   );
-                if (page + 1 >= r.totalPages || !r.content.length) break;
+                if (page + 1 >= pages) break;
               }
               blob = new Blob([lines.join("\r\n")], { type: "text/csv" });
             }
