@@ -26,7 +26,7 @@ async function call(request: APIRequestContext, method: string, path: string,
   return expected === 204 || expected >= 400 ? undefined : response.json();
 }
 
-test("real ledger: lost receipt, reload, re-login, acknowledgement and cancelled late transfer", async ({ page, request }) => {
+test("real ledger: lost receipt, session expiry, re-login, reload and cancelled late transfer", async ({ page, request }) => {
   test.skip(process.env.BANK_TEST_TRANSFER_ENABLED !== "true", "Requires an explicitly enabled disposable banking stack");
   test.setTimeout(90_000);
   const password = process.env.BANK_TEST_TRANSFER_PASSWORD;
@@ -57,6 +57,7 @@ test("real ledger: lost receipt, reload, re-login, acknowledgement and cancelled
     expect(Number.isSafeInteger(receipt) && receipt > 0).toBe(true);
     await route.abort("failed");
   });
+  await page.clock.install({ time: new Date() });
   await page.goto("/login");
   await login(page, password);
   await page.getByText("Transfer", { exact: true }).click();
@@ -70,7 +71,11 @@ test("real ledger: lost receipt, reload, re-login, acknowledgement and cancelled
   expect(sends).toBe(1);
   expect(key).toMatch(/^[a-f0-9-]{36}$/);
 
-  await page.reload();
+  // Advance the browser clock while the settled payment still has an unknown receipt.
+  // The server uses real time; the browser must logout and never auto-resend.
+  await page.clock.fastForward(15 * 60 * 1000 + 1000);
+  await expect(page).toHaveURL(/\/login$/);
+  await page.clock.setSystemTime(new Date());
   await login(page, password);
   await page.getByText("Transfer", { exact: true }).click();
   await page.getByRole("button", { name: "Review saved transfer" }).click();
