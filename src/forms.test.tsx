@@ -57,6 +57,7 @@ it("rejects zero and preserves the key after failure", async () => {
   const send = vi
     .spyOn(api, "request")
     .mockRejectedValueOnce(new Error())
+    .mockRejectedValueOnce(new Error("Not found", { cause: 404 }))
     .mockResolvedValue({ data: { transactionId: 789 } });
   render(
     <QueryClientProvider client={cache}>
@@ -73,17 +74,19 @@ it("rejects zero and preserves the key after failure", async () => {
   fireEvent.click(screen.getByText("Review transfer"));
   const button = await screen.findByText("Send money");
   fireEvent.click(button);
+  fireEvent.click(await screen.findByText("Check transfer status"));
   const check = await screen.findByLabelText(/I checked my statement/);
   expect(button.hasAttribute("disabled")).toBe(true);
   fireEvent.click(button);
-  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(2);
   fireEvent.click(check);
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
   fireEvent.click(button);
   await screen.findByText(/Transfer complete/);
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(3);
   expect(send.mock.calls[0][0].headers?.["Idempotency-Key"]).toMatch(
     /^[a-f0-9-]{36}$/,
   );
   expect(send.mock.calls[0][0].headers).toEqual(send.mock.calls[1][0].headers);
+  expect(send.mock.calls[0][0].headers).toEqual(send.mock.calls[2][0].headers);
 });
