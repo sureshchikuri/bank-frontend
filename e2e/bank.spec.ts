@@ -13,6 +13,7 @@ test("registration, verified customer opening, admin cash and transfer", async (
     },
   ];
   const transferKeys: string[] = [];
+  let saved: { key: string; sourceAccountId: number; destinationAccountNumber: string; amount: string } | undefined;
   let transfers = 0,
     registered = false,
     admin = false;
@@ -52,6 +53,15 @@ test("registration, verified customer opening, admin cash and transfer", async (
         expect(admin).toBe(true);
         expect(req.headers()["idempotency-key"]).toBeTruthy();
         accounts[1].balance += Number(body.amount);
+      } else if (path === "/transactions/transfer-recovery") {
+        if (req.method() === "GET") json = saved ? [saved] : [];
+        else {
+          saved ??= { ...body, key: req.headers()["idempotency-key"] };
+          json = saved;
+        }
+      } else if (path === "/transactions/transfer-recovery/acknowledge") {
+        expect(req.headers()["idempotency-key"]).toBe(saved?.key);
+        saved = undefined;
       } else if (path === "/transactions/transfer-by-number") {
         expect(admin).toBe(false);
         expect(accounts[1].balance).toBe(500);
@@ -117,12 +127,19 @@ test("registration, verified customer opening, admin cash and transfer", async (
   await expect(p.getByText(/Transfer status unknown/)).toBeVisible();
   await expect(p.getByText("Send money")).toBeDisabled();
   await expect(p.getByText(/Transfer complete/)).toHaveCount(0);
+  await p.reload();
+  await login("user");
+  await click("Transfer");
+  await click("Review saved transfer");
+  await p.getByLabel("Re-enter beneficiary account number").fill("300000000001");
   await p.getByLabel(/I checked my statement/).check();
   await click("Send money");
   await expect(p.getByText(/Transfer complete · 654/)).toBeVisible();
   expect(transfers).toBe(2);
   expect(transferKeys[0]).toBeTruthy();
   expect(transferKeys[1]).toBe(transferKeys[0]);
+  await click("Acknowledge receipt");
+  await expect(p.getByText("Acknowledge receipt")).toHaveCount(0);
   await click("Log out");
   await checkCustomer(p, "user@example.test", "ExampleOnly123");
 });

@@ -45,10 +45,12 @@ async function attempt(user: Session, amount: string, receiver?: string) {
 }
 
 function setup() {
-  vi.spyOn(api, "get").mockResolvedValue({ data: {
+  vi.spyOn(api, "get").mockImplementation(async (url) => ({ data: url === "/transactions/transfer-recovery" ? [] : {
     content: [1, 2, 3].map(id => ({ id, accountNumber: String(id).repeat(12) })),
     totalPages: 1,
-  } });
+  } }));
+  vi.spyOn(api, "post").mockImplementation(async (url, data, config) => ({ data: url === "/transactions/transfer-recovery"
+    ? { ...data, key: config?.headers?.["Idempotency-Key"] } : {} }));
   return vi.spyOn(api, "request").mockRejectedValue(new Error("timeout"));
 }
 
@@ -90,6 +92,7 @@ it("keeps a reopened review locked when the earlier request finishes", async () 
   const user = { ...customer };
   const first = await review(user, "25");
   fireEvent.click(first.button);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   first.view.unmount();
   const second = await review(user, "25");
   expect(second.button.hasAttribute("disabled")).toBe(true);
@@ -213,4 +216,60 @@ it("locks retry and repeated status checks until the lookup finishes", async () 
   expect(request).toHaveBeenCalledTimes(2);
   finish();
   await screen.findByText("Transfer complete · 111");
+});
+
+it("recovers server-saved payments after sign-in with no browser-stored information", async () => {
+  const request = setup().mockResolvedValueOnce({ data: { transactionId: 1001 } });
+  const record = { key: "saved-key", sourceAccountId: 1, destinationAccountNumber: "222222222222", amount: "25.00" };
+  vi.mocked(api.get).mockImplementation(async url => ({ data: url === "/transactions/transfer-recovery"
+    ? [record] : { content: [{ id: 1, accountNumber: "111111111111" }, { id: 2, accountNumber: "222222222222" }], totalPages: 1 } }));
+  render(<QueryClientProvider client={cache}>
+    <AuthContext.Provider value={{ user: { ...customer }, login: vi.fn(), logout: vi.fn() }}>
+      <TransferPage />
+    </AuthContext.Provider>
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByText("Review saved transfer"));
+  expect(screen.getByText("Send money").hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByText("Check transfer status"));
+  await screen.findByText("Transfer complete · 1001");
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][0]).toMatchObject({
+    url: "/transactions/transfer-status", headers: { "Idempotency-Key": record.key },
+    data: { sourceAccountId: 1, destinationAccountNumber: record.destinationAccountNumber, amount: record.amount },
+  });
+  fireEvent.click(screen.getByText("Acknowledge receipt"));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/transactions/transfer-recovery/acknowledge", {},
+    { headers: { "Idempotency-Key": record.key } }));
+});
+
+it("never settles when preparation finds the same payment from another session", async () => {
+  const request = setup();
+  vi.mocked(api.post).mockResolvedValueOnce({ data: {
+    key: "previous-key", sourceAccountId: 1, destinationAccountNumber: "222222222222", amount: "25.00",
+  } });
+  const { button } = await review({ ...customer }, "25");
+  fireEvent.click(button);
+  await screen.findByText(/A previous transfer was found/);
+  expect(request).not.toHaveBeenCalled();
+  expect(button.hasAttribute("disabled")).toBe(true);
+});
+
+it("fails closed if the recovery registration fails", async () => {
+  const request = setup();
+  vi.mocked(api.post).mockRejectedValueOnce(new Error("timeout"));
+  const { button } = await review({ ...customer }, "25");
+  fireEvent.click(button);
+  await screen.findByText(/Recovery registration could not be confirmed/);
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("cancels only through the authenticated recovery endpoint without sending money", async () => {
+  const request = setup().mockResolvedValueOnce({ data: null });
+  const { button } = await review({ ...customer }, "25");
+  fireEvent.click(button);
+  fireEvent.click(await screen.findByText("Cancel if not settled"));
+  await screen.findByText(/Transfer cancelled/);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenCalledWith("/transactions/transfer-recovery/cancel", {},
+    { headers: request.mock.calls[0][0].headers });
 });

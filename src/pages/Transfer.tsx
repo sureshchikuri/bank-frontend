@@ -1,10 +1,11 @@
 import Decimal from "decimal.js";
 import { useAuth, type Session } from "../context/session";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, Alert } from "@mui/material";
+import { useQuery } from "@tanstack/react-query";
 import { api, cache } from "../api/client";
 import { useAccounts, useOperation } from "../hooks/data";
 import { Modal } from "../components/Common";
@@ -13,6 +14,14 @@ import { money } from "../types";
 // LedgerService.Receipt contains only the generated transaction ID.
 // Reject unsafe JSON numbers rather than displaying a rounded reference.
 const ledgerReceipt = z.strictObject({ transactionId: z.int().positive() });
+const recoveryPath = "/transactions/transfer-recovery";
+const recoveryRecord = z.strictObject({
+  key: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
+  sourceAccountId: z.int().positive(),
+  destinationAccountNumber: z.string().regex(/^[0-9]{12}$/),
+  amount: z.string().regex(/^\d{1,17}\.\d{2}$/).refine(x => /[1-9]/.test(x)),
+});
+type Recovery = z.infer<typeof recoveryRecord>;
 
 const schema = z.object({
   source: z.string().min(1, "Select an account"),
@@ -64,11 +73,24 @@ function trackerFor(user: Session | null) {
 
 export function TransferPage() {
   const { user } = useAuth();
+  const activeSession = useRef<Session | null | undefined>(user);
+  useEffect(() => {
+    activeSession.current = user;
+    return () => { activeSession.current = undefined; };
+  }, [user]);
   const [local] = useState(createTracker);
   const tracker = user ? trackerFor(user) : local;
   const [waiting, setWaiting] = useState(false);
   const [checked, acknowledge] = useState(false);
   const [lookupUnavailable, setLookupUnavailable] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState("");
+  const [receiptKey, setReceiptKey] = useState("");
+  const [closing, setClosing] = useState(false);
+  const recoveries = useQuery({
+    queryKey: [recoveryPath, user?.email],
+    enabled: !!user,
+    queryFn: async () => z.array(recoveryRecord).parse((await api.get(recoveryPath)).data),
+  });
   const a = useAccounts(),
     op = useOperation(),
     [review, set] = useState<Payment>(),
@@ -90,7 +112,33 @@ export function TransferPage() {
     const key = attempt?.key ?? crypto.randomUUID();
     acknowledge(false);
     setLookupUnavailable(false);
+    setRecoveryMessage("");
     tracker.update(identity, { key, sending: true, uncertain: !!attempt?.uncertain });
+    let prepared: Recovery;
+    try {
+      const response = await api.post(recoveryPath, payment, { headers: { "Idempotency-Key": key } });
+      prepared = recoveryRecord.parse(response.data);
+      if (prepared.sourceAccountId !== payment.sourceAccountId ||
+          prepared.destinationAccountNumber !== payment.destinationAccountNumber ||
+          prepared.amount !== payment.amount) throw new Error("Recovery mismatch");
+    } catch {
+      // No money is sent when the registration response is missing or malformed.
+      tracker.update(identity, { key, sending: false, uncertain: true });
+      setRecoveryMessage("Recovery registration could not be confirmed. No transfer was sent by this request. Check recovery before trying again.");
+      void cache.invalidateQueries({ queryKey: [recoveryPath] });
+      return;
+    }
+    if (activeSession.current !== user) {
+      tracker.update(identity, { key: prepared.key, sending: false, uncertain: true });
+      return;
+    }
+    if (prepared.key !== key) {
+      // Another session already prepared this payment. Never send automatically.
+      tracker.update(identity, { key: prepared.key, sending: false, uncertain: true });
+      setRecoveryMessage("A previous transfer was found. Check its status before retrying.");
+      void cache.invalidateQueries({ queryKey: [recoveryPath] });
+      return;
+    }
     let uncertain = true;
     const r = await op.send(
       "/transactions/transfer-by-number", payment, "post", key,
@@ -108,6 +156,7 @@ export function TransferPage() {
     }
     tracker.update(identity);
     show(String(result.data.transactionId));
+    setReceiptKey(key);
     reset();
     set(undefined);
   }
@@ -126,6 +175,7 @@ export function TransferPage() {
       if (!result.success) throw new Error("Invalid receipt");
       tracker.update(identity);
       show(String(result.data.transactionId));
+      setReceiptKey(attempt.key);
       reset();
       set(undefined);
       void cache.invalidateQueries();
@@ -134,17 +184,86 @@ export function TransferPage() {
       setLookupUnavailable(true);
     }
   }
+  function recover(item: Recovery) {
+    if (op.busy || attempt?.sending || closing) return;
+    const v = { source: String(item.sourceAccountId), receiver: item.destinationAccountNumber,
+      amount: item.amount, description: "" };
+    const id = JSON.stringify(paymentFor(v));
+    const prior = tracker.read(id);
+    if (!prior?.sending) tracker.update(id, { key: item.key, sending: false, uncertain: true });
+    acknowledge(false);
+    setLookupUnavailable(false);
+    setRecoveryMessage("");
+    setWaiting(!!prior?.sending);
+    reset(v);
+    set(v);
+  }
+
+  async function cancelRecovery() {
+    if (!payment || !attempt?.uncertain || attempt.sending || waiting || op.busy ||
+        tracker.read(identity) !== attempt) return;
+    tracker.update(identity, { ...attempt, sending: true });
+    try {
+      await api.post(recoveryPath + "/cancel", {}, { headers: { "Idempotency-Key": attempt.key } });
+      tracker.update(identity);
+      set(undefined);
+      reset();
+      setRecoveryMessage("Transfer cancelled. This recovery key can no longer settle.");
+      void cache.invalidateQueries({ queryKey: [recoveryPath] });
+    } catch {
+      tracker.update(identity, { ...attempt, sending: false });
+      acknowledge(false);
+      setRecoveryMessage("Cancellation not confirmed. Check the transfer status; do not start another payment.");
+    }
+  }
+
+  async function acknowledgeReceipt() {
+    if (closing || !receiptKey) return;
+    setClosing(true);
+    try {
+      await api.post(recoveryPath + "/acknowledge", {}, { headers: { "Idempotency-Key": receiptKey } });
+      setReceiptKey("");
+      void cache.invalidateQueries({ queryKey: [recoveryPath] });
+    } catch {
+      setRecoveryMessage("Receipt acknowledgement unavailable. The recovery record remains available.");
+    } finally {
+      setClosing(false);
+    }
+  }
   return (
     <section>
       <p>
         Send to a 12-digit account at this bank. Other banks are not supported.
       </p>
       {receipt && (
-        <Alert severity="success">Transfer complete · {receipt}</Alert>
+        <Alert severity="success"><span>Transfer complete · {receipt}</span>
+          {receiptKey && <Button type="button" disabled={closing} onClick={() => void acknowledgeReceipt()}>
+            Acknowledge receipt
+          </Button>}
+        </Alert>
+      )}
+      {recoveryMessage && !review && <Alert severity="info">{recoveryMessage}</Alert>}
+      {user && recoveries.isError && <Alert severity="warning">
+        Recovery records unavailable. New transfers require successful recovery registration.
+      </Alert>}
+      {!!recoveries.data?.length && (
+        <section aria-label="Saved transfer recoveries">
+          <h2>Unacknowledged transfers</h2>
+          <p>Check or cancel a previous payment before starting it again. Nothing is sent automatically.</p>
+          {recoveries.data.map(item => (
+            <p key={item.key}>
+              {money(item.amount)} · To ••••{item.destinationAccountNumber.slice(-4)}{" "}
+              <Button type="button" disabled={closing || op.busy || !!attempt?.sending || !!review}
+                onClick={() => recover(item)}>Review saved transfer</Button>
+            </p>
+          ))}
+        </section>
       )}
       <form
         onSubmit={handleSubmit((v) => {
           show("");
+          setReceiptKey("");
+          setRecoveryMessage("");
           acknowledge(false);
           setLookupUnavailable(false);
           setWaiting(!!tracker.read(JSON.stringify(paymentFor(v)))?.sending);
@@ -179,7 +298,7 @@ export function TransferPage() {
             {e.message}
           </span>
         ))}
-        <Button variant="contained" type="submit" disabled={op.busy || !!attempt?.sending}>
+        <Button variant="contained" type="submit" disabled={closing || op.busy || !!attempt?.sending || !!review}>
           Review transfer
         </Button>
       </form>
@@ -189,6 +308,7 @@ export function TransferPage() {
           {a.data?.find((x) => x.id === Number(review.source))?.accountNumber}
           <p>To {review.receiver}</p>
           {review.description}
+          {recoveryMessage && <Alert severity="info">{recoveryMessage}</Alert>}
           {destination?.id === Number(review.source) ? (
             <Alert severity="warning">
               Choose a different destination account.
@@ -232,6 +352,9 @@ export function TransferPage() {
                   If you see a debit or are unsure, contact the bank.
                   <Button type="button" onClick={() => void checkStatus()}>
                     Check transfer status
+                  </Button>
+                  <Button type="button" onClick={() => void cancelRecovery()}>
+                    Cancel if not settled
                   </Button>
                   {lookupUnavailable && (
                     <p role="status">No confirmed receipt available. This does not mean
