@@ -23,3 +23,5 @@ jobs:
           fi
       - run: npm run e2e
       - run: docker build -t bank-frontend:test .
+      - name: Verify built gateway with disposable upstream
+        run: bash scripts/verify-container.sh
