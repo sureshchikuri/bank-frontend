@@ -89,6 +89,6 @@ A missing, mismatched, unavailable or malformed receipt leaves the key unresolve
 it does not prove the transfer failed. Check your statement before retrying. The
 lookup and retry cannot run simultaneously.
 
-Reloading, opening another tab or signing in again starts separate in-memory
-state. Check the statement before resubmitting across those boundaries.
-The backend remains responsible for enforcing idempotency and atomic settlement.
+Deploy [backend PR 125](https://github.com/sureshchikuri/bank-new-service/pull/125) and its migration before deploying this frontend. Before sending, the client registers the exact payment and key with the backend. If the server returns an existing key for the payment, the client stops and requires recovery review instead of sending automatically. The **Unacknowledged transfers** list restores server-side records after a reload or new login. No payment data or key is persisted in browser storage.
+
+Check the receipt or review the statement before retrying an unresolved transfer. Acknowledging a confirmed receipt removes the payment from the open list. To intentionally repeat the same payment, acknowledge its previous receipt first. **Cancel if not settled** only succeeds before settlement; the server fences subsequent attempts using that cancelled key. If the server cannot confirm cancellation, the transfer remains unresolved. Records are limited to 50 open payments per customer. Server-side retention and controlled cleanup need production policy. The backend remains responsible for enforcing atomic settlement and idempotency; older clients which bypass recovery preparation do not receive these recovery guarantees.
