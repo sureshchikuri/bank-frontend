@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { get } from "../api/client";
 import type { Row } from "../types";
 import { OperationsPanel } from "./OperationalMetrics";
+import { ReconciliationPanel } from "./Reconciliation";
 
 const views = {
   transactions: {
@@ -119,12 +120,13 @@ function MonitorTable({ kind }: { kind: View }) {
 }
 
 export function MonitoringPage() {
-  const [view, setView] = useState<View | "operations">("transactions");
+  const [view, setView] = useState<View | "operations" | "reconciliation">("transactions");
   return <section>
     <Tabs value={view} onChange={(_, value: View | "operations") => setView(value)} variant="scrollable" scrollButtons="auto" aria-label="Monitoring views">
       {(Object.keys(views) as View[]).map((key) => <Tab key={key} value={key} label={views[key].label} />)}
       <Tab value="operations" label="Operational metrics" />
+      <Tab value="reconciliation" label="Reconciliation runs" />
     </Tabs>
-    {view === "operations" ? <OperationsPanel /> : <MonitorTable key={view} kind={view} />}
+    {view === "operations" ? <OperationsPanel /> : view === "reconciliation" ? <ReconciliationPanel /> : <MonitorTable key={view} kind={view} />}
   </section>;
 }
