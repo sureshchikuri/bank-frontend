@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Alert, Button, Chip, Tab, Tabs } from "@mui/material";
-import { useData } from "../hooks/data";
+import { useQuery } from "@tanstack/react-query";
+import { get } from "../api/client";
 import type { Row } from "../types";
 
 const views = {
@@ -26,7 +27,6 @@ const views = {
   },
 } as const;
 type View = keyof typeof views;
-const limit = 50;
 const moneyFields = new Set(["debitTotal", "netAmount", "recordedBalance", "ledgerBalance", "difference", "amount"]);
 function label(field: string) {
   return field.replace(/[A-Z]/g, (c) => " " + c.toLowerCase()) + (moneyFields.has(field) ? " (INR)" : "");
@@ -35,11 +35,17 @@ function label(field: string) {
 function MonitorTable({ kind }: { kind: View }) {
   const view = views[kind];
   const [cursors, setCursors] = useState([0]);
+  const [limit, setLimit] = useState(50);
   const [actor, setActor] = useState("");
   const [action, setAction] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({});
   const afterId = cursors[cursors.length - 1];
-  const q = useData<Row[]>(view.path, { ...filters, afterId, limit });
+  const params = { ...filters, afterId, limit };
+  const q = useQuery({
+    queryKey: [view.path, params],
+    queryFn: ({ signal }) => get<Row[]>(view.path, params, signal),
+    gcTime: 0,
+  });
   const rows = q.isSuccess ? q.data : [];
   const last = rows.at(-1)?.id;
   const next = typeof last === "number" && Number.isSafeInteger(last) && last > afterId && rows.length === limit;
@@ -74,6 +80,14 @@ function MonitorTable({ kind }: { kind: View }) {
       {reconciliation && <p>Compare the recorded ledger entries for this page. Results are not a bank-wide or point-in-time audit.</p>}
       <div className="monitor-toolbar">
         <Button onClick={() => void q.refetch()} disabled={q.isFetching}>Refresh page</Button>
+        <label>Rows per page
+          <select value={limit} onChange={(event) => {
+            setLimit(Number(event.target.value));
+            setCursors([0]);
+          }}>
+            <option value={25}>25</option><option value={50}>50</option><option value={100}>100</option>
+          </select>
+        </label>
         <span>Page {cursors.length}</span>
       </div>
       {q.isLoading && <p role="status">Loading records…</p>}

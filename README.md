@@ -103,3 +103,5 @@ The browser now ends the session at the earlier of the JWT expiry or fifteen min
 
 ### Transaction monitoring
 Administrators can open Transaction monitoring to review ledger postings, account balance reconciliation, audit history (actor/action filters) and fraud alerts (review-status filter). Data is read-only, paginated, and never represents a complete bank-wide reconciliation. Amounts in the reconciliation tables are exact INR decimal strings. Backend flags: `BANK_MONITORING_ENABLED`, `BANK_AUDIT_QUERY_ENABLED`, `BANK_FRAUD_REVIEW_ENABLED`. The compose development stack opts in; production deployments must explicitly choose the features.
+
+Monitoring performance: choose 25, 50 or 100 records per page; changing the page size resets the cursor. Switching views or filters cancels obsolete browser requests, and inactive monitoring query data is evicted. Cancellation avoids stale client updates; it does not guarantee that an already-running server/SQL query has stopped.
