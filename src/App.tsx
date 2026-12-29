@@ -20,6 +20,7 @@ import { TransferPage } from "./pages/Transfer";
 import { Products, ChequesPage, CardsPage } from "./pages/Products";
 import { CardReset } from "./pages/CardReset";
 import { AdminPage, ReportsPage } from "./pages/Operations";
+import { MonitoringPage } from "./pages/Monitoring";
 import "./index.css";
 function ProtectedRoute() {
   return useAuth().user ? <Outlet /> : <Navigate to="/login" replace />;
@@ -46,6 +47,7 @@ const admin = {
   "admin/accounts": "Frozen accounts",
   "admin/card-reset": "Card resets",
   "admin/cheques": "Cheque clearing",
+  "admin/monitoring": "Transaction monitoring",
 };
 function Layout() {
   const { user, logout } = useAuth(),
@@ -117,6 +119,8 @@ export function App() {
                   element={
                     k === "admin/card-reset" ? (
                       <CardReset />
+                    ) : k === "admin/monitoring" ? (
+                      <MonitoringPage />
                     ) : (
                       <AdminPage key={k} kind={k.split("/")[1]} />
                     )

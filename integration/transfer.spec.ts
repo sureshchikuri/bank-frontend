@@ -7,9 +7,9 @@ const transfer = "/transactions/transfer-by-number";
 const customer = "browser-customer@example.invalid";
 const administrator = "browser-admin@example.invalid";
 
-async function login(page: Page, password: string) {
+async function login(page: Page, password: string, email = customer) {
   await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
-  await page.getByLabel("Email address").fill(customer);
+  await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
@@ -114,4 +114,17 @@ test("real ledger: lost receipt, session expiry, re-login, reload and cancelled 
   expect(Number(debit.content.find((p: { transactionId: number }) => p.transactionId === receipt).amount)).toBe(-100.01);
   expect(credit.content[0].transactionId).toBe(receipt);
   expect(Number(credit.content[0].amount)).toBe(100.01);
+  await call(request, "GET", "/admin/monitoring/transactions", 403, token);
+  await page.getByRole("button", { name: "Log out" }).click();
+  await login(page, password, administrator);
+  await page.getByRole("link", { name: "Transaction monitoring" }).click();
+  await expect(page.locator("tbody tr").filter({ has: page.locator("td:first-child", { hasText: new RegExp("^" + receipt + "$") }) }).filter({ hasText: "MATCHED" })).toBeVisible();
+  await page.getByRole("tab", { name: "Account reconciliation" }).click();
+  await expect(page.getByText("0 discrepancies in 2 records on this page.")).toBeVisible();
+  await page.getByRole("tab", { name: "Audit history" }).click();
+  await page.getByLabel("Action code").fill("LEDGER_POSTED");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.getByRole("cell", { name: "LEDGER_POSTED" }).first()).toBeVisible();
+  await page.getByRole("tab", { name: "Fraud alerts" }).click();
+  await expect(page.getByLabel("Review status")).toBeVisible();
 });
