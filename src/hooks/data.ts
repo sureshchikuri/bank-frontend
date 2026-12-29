@@ -46,7 +46,9 @@ export function useOperation() {
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false),
     lock = useRef(false);
-  async function send(url: string, data: object = {}, method = "post", requestKey: string = key) {
+  async function send(url: string, data: object = {}, method = "post", requestKey: string = key,
+    onFailure?: (error: unknown) => void,
+  ) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -60,7 +62,8 @@ export function useOperation() {
       setKey(crypto.randomUUID());
       await cache.invalidateQueries();
       return result.data || ({} as Row);
-    } catch {
+    } catch (error) {
+      onFailure?.(error);
       return;
     } finally {
       lock.current = false;
