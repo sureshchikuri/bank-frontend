@@ -15,15 +15,21 @@ export function Provider({ children }: { children: ReactNode }) {
     const claims = JSON.parse(
       atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
     );
+    const expiresAt = typeof claims.exp === "number" && Number.isFinite(claims.exp)
+      ? claims.exp * 1000 : undefined;
+    if (expiresAt !== undefined && expiresAt <= Date.now()) throw Error("Session already expired");
     authorize(token);
     set({
       email,
       token,
+      expiresAt,
       admin: Array.isArray(claims.roles) && claims.roles.includes("ADMIN"),
     });
   }
   useEffect(() => {
     if (!user) return;
+    const idleLimit = 15 * 60 * 1000;
+    const absoluteDeadline = user.expiresAt ?? Number.POSITIVE_INFINITY;
     let timeout: number,
       last = Date.now();
     function expire() {
@@ -31,10 +37,11 @@ export function Provider({ children }: { children: ReactNode }) {
       notify("Session ended. Please sign in again.");
     }
     function reset() {
-      if (Date.now() - last >= 900000) return expire();
-      last = Date.now();
+      const now = Date.now();
+      if (now - last >= idleLimit || now >= absoluteDeadline) return expire();
+      last = now;
       clearTimeout(timeout);
-      timeout = window.setTimeout(expire, 900000);
+      timeout = window.setTimeout(expire, Math.min(idleLimit, absoluteDeadline - now));
     }
     const events = ["keydown", "pointerdown", "pointermove", "scroll", "focus"];
     events.forEach((e) => window.addEventListener(e, reset));

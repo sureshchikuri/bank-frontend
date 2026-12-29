@@ -96,3 +96,7 @@ Check the receipt or review the statement before retrying an unresolved transfer
 ## Real transfer recovery browser verification
 
 The private backend repository runs the opt-in `integration/transfer.spec.ts` against a pinned frontend commit and disposable MySQL database. The test provisions two synthetic accounts through the real API, funds them through the admin API, commits a real test transfer and drops its browser response, then reloads and recovers the original receipt. It also verifies cancellation fences a late request and reconciles account balances and statement entries. No production credentials, personal data or funds should ever be used. This scenario does not run in the public frontend's default mock-only CI.
+
+### Session expiry during recovery
+
+The browser now ends the session at the earlier of the JWT expiry or fifteen minutes of inactivity. It does not extend a server-issued token on activity. The private real-browser test advances the browser clock while an original committed receipt is unknown, verifies logout, signs in again and retrieves the same server-side receipt; the Spring server clock is unchanged. Server-side JWT validation remains authoritative. No payment or token is persisted in browser storage.
