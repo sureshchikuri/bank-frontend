@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { api, cache } from "./api/client";
+import { AuthContext, type Session } from "./context/session";
+import { TransferPage } from "./pages/Transfer";
+
+afterEach(() => {
+  cleanup();
+  cache.clear();
+  vi.restoreAllMocks();
+});
+
+const customer = { email: "test@example.test", token: "fixture", admin: false };
+
+async function attempt(user: Session, amount: string, receiver = "222222222222") {
+  const view = render(
+    <QueryClientProvider client={cache}>
+      <AuthContext.Provider value={{ user, login: vi.fn(), logout: vi.fn() }}>
+        <TransferPage />
+      </AuthContext.Provider>
+    </QueryClientProvider>,
+  );
+  await screen.findByText("111111111111");
+  for (const [label, value] of [
+    ["From account", "1"], ["To account number", receiver], ["Amount (INR)", amount],
+  ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  fireEvent.click(screen.getByText("Review transfer"));
+  const button = await screen.findByText("Send money");
+  fireEvent.click(button);
+  await waitFor(() => expect(!button.hasAttribute("disabled") || !!screen.queryByText(/Transfer complete/)).toBe(true));
+  view.unmount();
+}
+
+function setup() {
+  vi.spyOn(api, "get").mockResolvedValue({ data: {
+    content: [1, 2, 3].map(id => ({ id, accountNumber: String(id).repeat(12) })),
+    totalPages: 1,
+  } });
+  return vi.spyOn(api, "request").mockRejectedValue(new Error("timeout"));
+}
+
+it("isolates edits and restores the original retry key across navigation", async () => {
+  const request = setup();
+  const user = { ...customer };
+  await attempt(user, "25");
+  await attempt(user, "26");
+  await attempt(user, "25", "333333333333");
+  await attempt(user, "025.00");
+  await attempt({ ...user }, "25");
+  const keys = request.mock.calls.map(([r]) => r.headers?.["Idempotency-Key"]);
+  expect(keys).toHaveLength(5);
+  expect(new Set(keys)).toHaveLength(4);
+  expect(keys[0]).toBe(keys[3]);
+  expect(request.mock.calls[0][0].data).toEqual(request.mock.calls[3][0].data);
+});
+
+it("retires the key after a confirmed transfer", async () => {
+  const request = setup().mockResolvedValueOnce({ data: { transactionId: 7 } });
+  const user = { ...customer };
+  await attempt(user, "25");
+  await attempt(user, "25");
+  expect(request.mock.calls[0][0].headers).not.toEqual(request.mock.calls[1][0].headers);
+});
