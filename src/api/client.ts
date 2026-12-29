@@ -22,6 +22,7 @@ api.interceptors.request.use((c) => {
 api.interceptors.response.use(
   (r) => r,
   (e) => {
+    if (axios.isCancel(e)) return Promise.reject(e);
     const code = e.response?.status,
       path = e.config?.url || "";
     if (
@@ -57,6 +58,6 @@ api.interceptors.response.use(
     return Promise.reject(new Error("Request failed", { cause: code }));
   },
 );
-export async function get<T>(url: string, params?: object) {
-  return (await api.get<T>(url, { params })).data;
+export async function get<T>(url: string, params?: object, signal?: AbortSignal) {
+  return (await api.get<T>(url, { params, ...(signal ? { signal } : {}) })).data;
 }

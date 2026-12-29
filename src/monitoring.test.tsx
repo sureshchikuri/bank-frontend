@@ -39,3 +39,30 @@ it("does not present a successful reconciliation when the API fails", async () =
   await screen.findByText(/Could not load monitoring records/);
   expect(screen.queryByText(/discrepancies in/)).toBeNull();
 });
+
+it("cancels an obsolete monitoring request when switching views", async () => {
+  const read = vi.spyOn(api, "get").mockImplementationOnce((_url, config) =>
+    new Promise((_resolve, reject) => {
+      config?.signal?.addEventListener?.("abort", () => reject(new Error("aborted")));
+    })
+  ).mockResolvedValue({ data: [] });
+  mount();
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  const signal = read.mock.calls[0][1]?.signal;
+  expect(signal?.aborted).toBe(false);
+  fireEvent.click(screen.getByRole("tab", { name: "Account reconciliation" }));
+  await screen.findByText("No records found.");
+  expect(signal?.aborted).toBe(true);
+  expect(screen.queryByText(/Could not load monitoring records/)).toBeNull();
+});
+it("resets cursor and bounds the next request when page size changes", async () => {
+  const read = vi.spyOn(api, "get").mockResolvedValueOnce({ data: Array.from({length: 50}, (_, i) => ({id: i+1, status:"MATCHED"})) })
+    .mockResolvedValue({ data: [] });
+  mount();
+  await screen.findByText("0 discrepancies in 50 records on this page.");
+  fireEvent.click(screen.getByRole("button", {name:"Next page"}));
+  await screen.findByText("Page 2");
+  fireEvent.change(screen.getByLabelText("Rows per page"), {target:{value:"25"}});
+  await waitFor(() => expect(read).toHaveBeenLastCalledWith("/admin/monitoring/transactions", expect.objectContaining({params:{afterId:0,limit:25}})));
+  expect(screen.getByText("Page 1")).toBeTruthy();
+});
