@@ -1,0 +1,54 @@
+services:
+  frontend:
+    build: .
+    ports: ["127.0.0.1:5173:8080"]
+    depends_on: [backend]
+  backend:
+    build:
+      context: ../bank-new-service
+      dockerfile: ../bank-frontend/backend.Dockerfile
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      BANK_DB_URL: jdbc:mysql://mysql:3306/bank?allowPublicKeyRetrieval=true&sslMode=PREFERRED
+      BANK_DB_USER: bank
+      BANK_DB_PASSWORD: ${BANK_DB_PASSWORD:?required}
+      BANK_KYC_KEY: ${BANK_KYC_KEY:?required}
+      BANK_JWT_SECRET: ${BANK_JWT_SECRET:?required}
+      BANK_MAIL_FROM: ${BANK_MAIL_FROM:?required}
+      BANK_MAIL_HOST: ${BANK_MAIL_HOST:?required}
+      BANK_MAIL_USER: ${BANK_MAIL_USER:?required}
+      BANK_MAIL_PASSWORD: ${BANK_MAIL_PASSWORD:?required}
+      BANK_MAIL_PORT: ${BANK_MAIL_PORT:-587}
+      BANK_REPORTS_ENABLED: "true"
+      BANK_CARD_QUERY_ENABLED: "true"
+      BANK_CARD_LIFECYCLE_ENABLED: "true"
+      BANK_LOAN_APPLICATION_ENABLED: "true"
+      BANK_LOAN_DECISION_ENABLED: "true"
+      BANK_LOAN_QUERY_ENABLED: "true"
+      BANK_LOAN_REPAYMENT_ENABLED: "true"
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: bank
+      MYSQL_USER: bank
+      MYSQL_PASSWORD: ${BANK_DB_PASSWORD:?required}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+    volumes: [bankdata:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD","mysqladmin","ping","-h","localhost"]
+      interval: 5s
+      retries: 30
+      timeout: 4s
+  postgres:
+    profiles: [migration]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: bank
+      POSTGRES_USER: bank
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes: [pgdata:/var/lib/postgresql/data]
+volumes:
+  bankdata:
+  pgdata:

@@ -1,0 +1,101 @@
+import { test, expect } from "@playwright/test";
+test("registration, verified customer opening, admin cash and transfer", async ({
+  page: p,
+}) => {
+  const accounts = [
+    {
+      id: 2,
+      accountNumber: "222",
+      balance: 0,
+      type: "CURRENT",
+      status: "ACTIVE",
+    },
+  ];
+  let transfers = 0,
+    registered = false,
+    admin = false;
+  await p.route("http://localhost:5173/api/**", async (route) => {
+    const req = route.request(),
+      path = new URL(req.url()).pathname.slice(4),
+      body = req.postDataJSON() || {};
+    let json: unknown = {};
+    if (path === "/auth/register") registered = true;
+    else if (path === "/auth/login") {
+      expect(registered).toBeTruthy();
+      admin = body.email === "admin@example.test";
+      json = {
+        accessToken:
+          "x." +
+          Buffer.from(
+            JSON.stringify({ roles: [admin ? "ADMIN" : "CUSTOMER"] }),
+          ).toString("base64url") +
+          ".x",
+      };
+    } else {
+      expect(req.headers().authorization).toContain("Bearer ");
+      if (path === "/customers/me") json = { kycStatus: "VERIFIED" };
+      else if (path === "/accounts") {
+        if (req.method() === "POST")
+          accounts.push({
+            id: 1,
+            accountNumber: "111",
+            balance: 0,
+            type: body.type,
+            status: "ACTIVE",
+          });
+        json = { content: accounts, totalPages: 1 };
+      } else if (path.endsWith("/statement"))
+        json = { content: [], totalPages: 0 };
+      else if (path === "/admin/cash/deposit") {
+        expect(admin).toBe(true);
+        expect(req.headers()["idempotency-key"]).toBeTruthy();
+        accounts[1].balance += Number(body.amount);
+      } else if (path === "/transactions/transfer") {
+        expect(admin).toBe(false);
+        expect(accounts[1].balance).toBe(500);
+        expect(body.destinationAccountId).toBe(2);
+        expect(req.headers()["idempotency-key"]).toBeTruthy();
+        transfers++;
+        json = { transactionId: 654 };
+      } else throw Error(path);
+    }
+    await route.fulfill({ json });
+  });
+  const click = (name: string) => p.getByText(name, { exact: true }).click();
+  const credentials = async (user: string) => {
+    await p.getByLabel("Email address").fill(user + "@example.test");
+    await p.getByLabel("Password", { exact: true }).fill("ExampleOnly123");
+  };
+  const login = async (user: string) => {
+    await credentials(user);
+    await click("Sign in");
+    await expect(p.getByText("Log out")).toBeVisible();
+  };
+  await p.goto("/register");
+  await credentials("user");
+  await p.getByLabel("Confirm password").fill("ExampleOnly123");
+  await click("Register");
+  await p.waitForURL("**/login");
+  await login("user");
+  await click("Accounts");
+  await click("Open account");
+  await click("Create account");
+  await expect(p.getByText(/111/)).toBeVisible();
+  await click("Log out");
+  await login("admin");
+  await click("Deposit");
+  await p.getByLabel("Account ID").fill("1");
+  await p.getByLabel("Amount").fill("500");
+  await click("Confirm Deposit");
+  await expect(p.getByText("Deposit completed")).toBeVisible();
+  await click("Log out");
+  await login("user");
+  await click("Transfer");
+  await p.getByLabel("From account").selectOption("1");
+  await p.getByLabel("To account number").fill("222");
+  await p.getByLabel("Amount (INR)").fill("100");
+  await click("Review transfer");
+  await click("Send money");
+  await expect(p.getByText(/Transfer complete · 654/)).toBeVisible();
+  expect(transfers).toBe(1);
+});
