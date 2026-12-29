@@ -123,3 +123,36 @@ it.each([
   await screen.findByText("Transfer complete · 987");
   expect(request.mock.calls[1][0].headers).toEqual(request.mock.calls[0][0].headers);
 });
+
+it.each([
+  ["99999999999999999.99", "₹99,99,99,99,99,99,99,999.99", "99999999999999999.99"],
+  ["0.01", "₹0.01", "0.01"],
+  ["0000123456.7", "₹1,23,456.70", "123456.70"],
+])("shows and sends the same amount for %s", async (input, display, expected) => {
+  const request = setup();
+  const { button } = await review({ ...customer }, input);
+  expect(screen.getByRole("heading", { name: display })).toBeTruthy();
+  fireEvent.click(button);
+  await screen.findByText(/Transfer status unknown/);
+  expect(request.mock.calls[0][0].data).toMatchObject({ amount: expected });
+});
+
+it.each(["100000000000000000", "1.001", "1e5"])(
+  "rejects unsupported amount %s before review",
+  async (value) => {
+    const request = setup();
+    render(
+      <QueryClientProvider client={cache}>
+        <TransferPage />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("111111111111");
+    fireEvent.change(screen.getByLabelText("From account"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("To account number"), { target: { value: "222222222222" } });
+    fireEvent.change(screen.getByLabelText("Amount (INR)"), { target: { value } });
+    fireEvent.click(screen.getByText("Review transfer"));
+    await screen.findByText(/Use up to 17 digits/);
+    expect(screen.queryByText("Send money")).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  },
+);
