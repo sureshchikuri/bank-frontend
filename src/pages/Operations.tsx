@@ -1,7 +1,7 @@
 import { values, range } from "../types/format";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@mui/material";
-import { api, extra, get, notify } from "../api/client";
+import { api, extra, notify } from "../api/client";
 import { useAccounts } from "../hooks/data";
 import { Source } from "../components/Common";
 
@@ -9,14 +9,25 @@ import { useAuth } from "../context/session";
 import { type Statement } from "./Accounts";
 export { AdminPage } from "./AdminPage";
 export function ReportsPage() {
-  const admin = useAuth().user?.admin,
+  const user = useAuth().user,
+    active = useRef<AbortController | null>(null),
+    admin = user?.admin,
     a = useAccounts(!admin),
     [busy, set] = useState(false);
+  useEffect(() => {
+    return () => {
+      active.current?.abort();
+    };
+  }, [user]);
   return (
     <section>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          if (active.current) return;
+          const controller = new AbortController();
+          active.current = controller;
+          const { signal } = controller;
           set(true);
           const { accountId, date } = values(e.currentTarget);
           try {
@@ -30,9 +41,11 @@ export function ReportsPage() {
                   {
                     params: { from: date, to: date, afterId, limit: 500 },
                     responseType: "blob",
+                    signal,
                   },
                 );
                 const lines = (await part.data.text()).trimEnd().split(/\r?\n/);
+                signal.throwIfAborted();
                 if (afterId === "0") chunks.push(lines[0]);
                 chunks.push(...lines.slice(1));
                 if (lines.length <= 500) break;
@@ -46,6 +59,7 @@ export function ReportsPage() {
                 await api.get("/accounts/" + accountId + "/statement.csv", {
                   params: { month: date },
                   responseType: "blob",
+                    signal,
                 })
               ).data;
             } else {
@@ -56,10 +70,11 @@ export function ReportsPage() {
                 );
               const lines = ["Date,Reference,Amount"];
               for (let page = 0; ; page++) {
-                const r = await get<Statement>(
+                const { data: r } = await api.get<Statement>(
                   "/accounts/" + accountId + "/statement",
-                  { ...dates, page, size: 50 },
+                  { params: { ...dates, page, size: 50 }, signal },
                 );
+                signal.throwIfAborted();
                 for (const row of r.content)
                   lines.push(
                     [row.createdAt, row.transactionId, row.amount]
@@ -77,15 +92,19 @@ export function ReportsPage() {
               }
               blob = new Blob([lines.join("\r\n")], { type: "text/csv" });
             }
+            signal.throwIfAborted();
             const link = document.createElement("a");
             link.href = URL.createObjectURL(blob);
             link.download = "transactions-" + date + ".csv";
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 1000);
           } catch {
-            notify("Could not export transactions");
+            if (!signal.aborted) notify("Could not export transactions");
           } finally {
-            set(false);
+            if (active.current === controller) {
+              active.current = null;
+              set(false);
+            }
           }
         }}
       >
@@ -97,6 +116,11 @@ export function ReportsPage() {
         <Button disabled={busy} type="submit">
           Download CSV
         </Button>
+        {busy && (
+          <Button type="button" onClick={() => active.current?.abort()}>
+            Cancel export
+          </Button>
+        )}
       </form>
     </section>
   );
