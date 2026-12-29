@@ -62,6 +62,8 @@ test("registration, verified customer opening, admin cash and transfer", async (
       } else if (path === "/transactions/transfer-recovery/acknowledge") {
         expect(req.headers()["idempotency-key"]).toBe(saved?.key);
         saved = undefined;
+        await route.fulfill({ status: 204 });
+        return;
       } else if (path === "/transactions/transfer-by-number") {
         expect(admin).toBe(false);
         expect(accounts[1].balance).toBe(500);

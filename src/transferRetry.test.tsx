@@ -50,7 +50,7 @@ function setup() {
     totalPages: 1,
   } }));
   vi.spyOn(api, "post").mockImplementation(async (url, data, config) => ({ data: url === "/transactions/transfer-recovery"
-    ? { ...data, key: config?.headers?.["Idempotency-Key"] } : {} }));
+    ? { ...data, key: config?.headers?.["Idempotency-Key"] } : {}, status: url === "/transactions/transfer-recovery" ? 200 : 204 }));
   return vi.spyOn(api, "request").mockRejectedValue(new Error("timeout"));
 }
 
@@ -272,4 +272,17 @@ it("cancels only through the authenticated recovery endpoint without sending mon
   expect(request).toHaveBeenCalledTimes(1);
   expect(api.post).toHaveBeenCalledWith("/transactions/transfer-recovery/cancel", {},
     { headers: request.mock.calls[0][0].headers });
+});
+
+it("does not claim cancellation on an unexpected successful HTTP response", async () => {
+  const request = setup().mockResolvedValueOnce({ data: null });
+  const { button } = await review({ ...customer }, "25");
+  fireEvent.click(button);
+  const cancel = await screen.findByText("Cancel if not settled");
+  vi.mocked(api.post).mockResolvedValueOnce({ status: 200, data: {} });
+  fireEvent.click(cancel);
+  await screen.findByText(/Cancellation not confirmed/);
+  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/Transfer cancelled/)).toBeNull();
 });

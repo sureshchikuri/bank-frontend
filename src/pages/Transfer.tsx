@@ -139,6 +139,7 @@ export function TransferPage() {
       void cache.invalidateQueries({ queryKey: [recoveryPath] });
       return;
     }
+    void cache.invalidateQueries({ queryKey: [recoveryPath] });
     let uncertain = true;
     const r = await op.send(
       "/transactions/transfer-by-number", payment, "post", key,
@@ -204,7 +205,8 @@ export function TransferPage() {
         tracker.read(identity) !== attempt) return;
     tracker.update(identity, { ...attempt, sending: true });
     try {
-      await api.post(recoveryPath + "/cancel", {}, { headers: { "Idempotency-Key": attempt.key } });
+      const response = await api.post(recoveryPath + "/cancel", {}, { headers: { "Idempotency-Key": attempt.key } });
+      if (response.status !== 204) throw new Error("Cancellation not confirmed");
       tracker.update(identity);
       set(undefined);
       reset();
@@ -221,7 +223,8 @@ export function TransferPage() {
     if (closing || !receiptKey) return;
     setClosing(true);
     try {
-      await api.post(recoveryPath + "/acknowledge", {}, { headers: { "Idempotency-Key": receiptKey } });
+      const response = await api.post(recoveryPath + "/acknowledge", {}, { headers: { "Idempotency-Key": receiptKey } });
+      if (response.status !== 204) throw new Error("Acknowledgement not confirmed");
       setReceiptKey("");
       void cache.invalidateQueries({ queryKey: [recoveryPath] });
     } catch {
