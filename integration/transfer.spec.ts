@@ -137,4 +137,7 @@ test("real ledger: lost receipt, session expiry, re-login, reload and cancelled 
   await expect(page.getByText("Complete", {exact:true})).toBeVisible();
   await expect(page.getByText("No discrepancies recorded on this page.")).toBeVisible();
   await call(request,"GET","/admin/reconciliation/runs",403,token);
+  await page.getByRole("tab",{name:"Operational alerts"}).click();
+  await expect(page.getByText("No operational alerts on this page.")).toBeVisible();
+  await call(request,"GET","/admin/reconciliation/alerts",403,token);
 });

@@ -15,8 +15,52 @@ const runSchema=z.object({
 const findingSchema=z.object({
   id, kind:z.enum(["ACCOUNT","TRANSACTION"]), resourceId:id,
   postingCount:count.nullable(), difference:z.string().regex(/^-?\d+\.\d{2}$/), observedAt:z.string(),
+  reviewStatus:z.enum(["OPEN","INVESTIGATING","RESOLVED","DISMISSED"]),reviewReason:z.string().nullable(),reviewedAt:z.string().nullable(),
 });
 const base="/admin/reconciliation";
+
+type Finding=z.infer<typeof findingSchema>;
+const reasons={
+  RECHECK_MATCHED:"Independent recheck matched",
+  CORRECTION_VERIFIED:"Authorized correction independently verified",
+  TRANSIENT_OBSERVATION:"Transient observation verified",
+} as const;
+type Reason=keyof typeof reasons;
+
+function ReviewAction({row}:{row:Finding}) {
+  const client=useQueryClient();
+  const [reason,setReason]=useState<Reason|"">("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState(false);
+  const lock=useRef(false);
+  async function submit() {
+    if(lock.current || (row.reviewStatus!=="OPEN" && (row.reviewStatus!=="INVESTIGATING"||!reason)))return;
+    lock.current=true;setBusy(true);setError(false);
+    const status=row.reviewStatus==="OPEN"?"INVESTIGATING":reason==="TRANSIENT_OBSERVATION"?"DISMISSED":"RESOLVED";
+    try {
+      await api.post(base+"/findings/"+row.id+"/review",{expectedStatus:row.reviewStatus,status,reason:row.reviewStatus==="OPEN"?null:reason});
+      await client.invalidateQueries({queryKey:[base,"findings"]});
+      setReason("");
+    } catch {
+      setError(true);await client.invalidateQueries({queryKey:[base,"findings"]});
+    } finally {lock.current=false;setBusy(false);}
+  }
+  return <div>
+    <Chip size="small" label={row.reviewStatus} color={row.reviewStatus==="OPEN"?"warning":"default"}/>
+    {row.reviewReason&&<p>{reasons[row.reviewReason as Reason]??row.reviewReason}</p>}
+    {row.reviewStatus==="OPEN"&&<Button disabled={busy} onClick={()=>void submit()} aria-label={"Investigate finding "+row.id}>Investigate</Button>}
+    {row.reviewStatus==="INVESTIGATING"&&<>
+      <label>Disposition for finding {row.id}
+        <select value={reason} onChange={e=>setReason(e.target.value as Reason|"")} disabled={busy}>
+          <option value="">Select verified disposition</option>
+          {Object.entries(reasons).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      <Button disabled={!reason||busy} onClick={()=>void submit()}>{reason==="TRANSIENT_OBSERVATION"?"Dismiss finding":"Record disposition"}</Button>
+    </>}
+    {error&&<Alert severity="error">Review not confirmed. Refresh findings and verify the current status.</Alert>}
+  </div>;
+}
 
 function Findings({runId}:{runId:number}) {
   const [cursors,setCursors]=useState([0]);
@@ -30,11 +74,12 @@ function Findings({runId}:{runId:number}) {
   const last=rows.at(-1)?.id;
   return <>
     <h2>Findings for run #{runId}</h2>
+    <p>Review dispositions record an administrator’s assessment only; they cannot change or repair ledger entries.</p>
     {q.isLoading && <p role="status">Loading findings…</p>}
     {q.isError && <Alert severity="error">Could not load findings.</Alert>}
     {q.isSuccess && (rows.length===0?<p>No discrepancies recorded on this page.</p>:<div className="scroll"><table>
-      <thead><tr>{["Type","Internal record ID","Posting count","Difference (INR)","Observed at"].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
-      <tbody>{rows.map(row=><tr key={row.id}><td>{row.kind}</td><td>{row.resourceId}</td><td>{row.postingCount??"—"}</td><td>{row.difference}</td><td>{new Date(row.observedAt).toLocaleString()}</td></tr>)}</tbody>
+      <thead><tr>{["Type","Internal record ID","Posting count","Difference (INR)","Observed at","Investigation"].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
+      <tbody>{rows.map(row=><tr key={row.id}><td>{row.kind}</td><td>{row.resourceId}</td><td>{row.postingCount??"—"}</td><td>{row.difference}</td><td>{new Date(row.observedAt).toLocaleString()}</td><td><ReviewAction row={row}/></td></tr>)}</tbody>
     </table></div>)}
     <div className="monitor-toolbar">
       <Button disabled={q.isFetching||cursors.length===1} onClick={()=>setCursors(values=>values.slice(0,-1))}>Previous findings</Button>
