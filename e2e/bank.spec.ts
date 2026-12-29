@@ -67,6 +67,7 @@ test("registration, verified customer opening, admin cash and transfer", async (
     await p.getByLabel("Password", { exact: true }).fill("ExampleOnly123");
   };
   const login = async (user: string) => {
+    await expect(p.getByRole("heading", { name: "Welcome back" })).toBeVisible();
     await credentials(user);
     await click("Sign in");
     await expect(p.getByText("Log out")).toBeVisible();
