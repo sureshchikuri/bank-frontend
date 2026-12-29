@@ -52,7 +52,7 @@ it("rejects zero and preserves the key after failure", async () => {
     },
   });
   vi.spyOn(api, "post").mockImplementation(async (_url, data, config) => ({ data: {
-    ...data, key: config?.headers?.["Idempotency-Key"],
+    ...(data as object), key: config?.headers?.["Idempotency-Key"],
   } }));
   const send = vi
     .spyOn(api, "request")

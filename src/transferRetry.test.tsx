@@ -50,7 +50,7 @@ function setup() {
     totalPages: 1,
   } }));
   vi.spyOn(api, "post").mockImplementation(async (url, data, config) => ({ data: url === "/transactions/transfer-recovery"
-    ? { ...data, key: config?.headers?.["Idempotency-Key"] } : {}, status: url === "/transactions/transfer-recovery" ? 200 : 204 }));
+    ? { ...(data as object), key: config?.headers?.["Idempotency-Key"] } : {}, status: url === "/transactions/transfer-recovery" ? 200 : 204 }));
   return vi.spyOn(api, "request").mockRejectedValue(new Error("timeout"));
 }
 
