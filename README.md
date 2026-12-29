@@ -72,3 +72,15 @@ the browser cannot inspect the proxy's upstream destination.
 
 The default CI suite exercises the same steps with mocked responses. Only the
 separate live command tests the running API. Neither checks live settlement.
+
+## Transfer retries
+
+After an uncertain result, check account activity before retrying. Within one
+signed-in session the transfer form reuses the idempotency key for an unresolved
+payment with the same source, recipient and amount, even after page navigation.
+Amounts such as 25 and 25.00 produce the same request. Editing the review-only
+description has no effect. A confirmed success retires that key.
+
+Reloading, opening another tab or signing in again starts separate in-memory
+state. Check the statement before resubmitting across those boundaries.
+The backend remains responsible for enforcing idempotency and atomic settlement.
