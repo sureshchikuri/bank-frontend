@@ -18,6 +18,7 @@ import {
 } from "./pages/Accounts";
 import { TransferPage } from "./pages/Transfer";
 import { Products, ChequesPage, CardsPage } from "./pages/Products";
+import { CardReset } from "./pages/CardReset";
 import { AdminPage, ReportsPage } from "./pages/Operations";
 import "./index.css";
 function ProtectedRoute() {
@@ -43,6 +44,7 @@ const admin = {
   "admin/customers": "KYC approvals",
   "admin/loans": "Loan approvals",
   "admin/accounts": "Frozen accounts",
+  "admin/card-reset": "Card resets",
   "admin/cheques": "Cheque clearing",
 };
 function Layout() {
@@ -112,7 +114,13 @@ export function App() {
                 <Route
                   key={k}
                   path={k}
-                  element={<AdminPage key={k} kind={k.split("/")[1]} />}
+                  element={
+                    k === "admin/card-reset" ? (
+                      <CardReset />
+                    ) : (
+                      <AdminPage key={k} kind={k.split("/")[1]} />
+                    )
+                  }
                 />
               ))}
             </Route>

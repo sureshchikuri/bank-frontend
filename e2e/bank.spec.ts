@@ -50,10 +50,10 @@ test("registration, verified customer opening, admin cash and transfer", async (
         expect(admin).toBe(true);
         expect(req.headers()["idempotency-key"]).toBeTruthy();
         accounts[1].balance += Number(body.amount);
-      } else if (path === "/transactions/transfer") {
+      } else if (path === "/transactions/transfer-by-number") {
         expect(admin).toBe(false);
         expect(accounts[1].balance).toBe(500);
-        expect(body.destinationAccountId).toBe(2);
+        expect(body.destinationAccountNumber).toBe("300000000001");
         expect(req.headers()["idempotency-key"]).toBeTruthy();
         transfers++;
         json = { transactionId: 654 };
@@ -67,7 +67,9 @@ test("registration, verified customer opening, admin cash and transfer", async (
     await p.getByLabel("Password", { exact: true }).fill("ExampleOnly123");
   };
   const login = async (user: string) => {
-    await expect(p.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+    await expect(
+      p.getByRole("heading", { name: "Welcome back" }),
+    ).toBeVisible();
     await credentials(user);
     await click("Sign in");
     await expect(p.getByText("Log out")).toBeVisible();
@@ -93,9 +95,19 @@ test("registration, verified customer opening, admin cash and transfer", async (
   await login("user");
   await click("Transfer");
   await p.getByLabel("From account").selectOption("1");
-  await p.getByLabel("To account number").fill("222");
+  await p.getByLabel("To account number").fill("300000000001");
   await p.getByLabel("Amount (INR)").fill("100");
   await click("Review transfer");
+  const check = p.getByLabel("Re-enter beneficiary account number");
+  await check.fill("300000000002");
+  await click("Send money");
+  expect(
+    await check.evaluate((el: HTMLInputElement) => el.validity.patternMismatch),
+  ).toBe(true);
+  expect(transfers).toBe(0);
+  await p
+    .getByLabel("Re-enter beneficiary account number")
+    .fill("300000000001");
   await click("Send money");
   await expect(p.getByText(/Transfer complete · 654/)).toBeVisible();
   expect(transfers).toBe(1);

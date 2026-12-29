@@ -35,17 +35,23 @@ api.interceptors.response.use(
       !axios.isCancel(e)
     ) {
       notify(
-        code === 401
-          ? "Login failed. Check your email, password and activation."
-          : code === 403
-            ? "You do not have access to this operation."
-            : code === 409
-              ? "Request declined. Check available funds, status and request details."
-              : code === 400
-                ? "Check your entries and try again."
-                : code === 404
-                  ? "Record or service unavailable."
-                  : "Unable to confirm the result. Check your activity before retrying.",
+        code === 423
+          ? "Card blocked. Contact the bank for a reset."
+          : code === 403 && path.startsWith("/cards/")
+            ? "Card request denied. Check your PIN before retrying."
+            : code === 404 && path.endsWith("transfer-by-number")
+              ? "Transfer unavailable. Verify both account numbers."
+              : code === 401
+                ? "Login failed. Check your email, password and activation."
+                : code === 403
+                  ? "You do not have access to this operation."
+                  : code === 409
+                    ? "Request declined. Check available funds, status and request details."
+                    : code === 400
+                      ? "Check your entries and try again."
+                      : code === 404
+                        ? "Record or service unavailable."
+                        : "Unable to confirm the result. Check your activity before retrying.",
       );
     }
     return Promise.reject(new Error("Request failed", { cause: code }));

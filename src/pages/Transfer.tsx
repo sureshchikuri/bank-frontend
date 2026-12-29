@@ -6,10 +6,10 @@ import { Button, Alert } from "@mui/material";
 import { useAccounts, useOperation } from "../hooks/data";
 import { Modal } from "../components/Common";
 import { money } from "../types";
-import { extra } from "../api/client";
+
 const schema = z.object({
   source: z.string().min(1, "Select an account"),
-  receiver: z.string().regex(/^[0-9]+$/, "Enter the receiver account number"),
+  receiver: z.string().regex(/^[0-9]{12}$/, "Enter a 12-digit account number"),
   amount: z
     .string()
     .regex(/^\d+(\.\d{1,2})?$/)
@@ -31,15 +31,10 @@ export function TransferPage() {
   const destination = a.data?.find((x) => x.accountNumber === review?.receiver);
   async function confirm() {
     if (!review) return;
-    const r = await op.send("/transactions/transfer", {
+    const r = await op.send("/transactions/transfer-by-number", {
       sourceAccountId: Number(review.source),
       amount: review.amount,
-      ...(extra
-        ? {
-            destinationAccountNumber: review.receiver,
-            description: review.description,
-          }
-        : { destinationAccountId: destination?.id }),
+      destinationAccountNumber: review.receiver,
     });
     if (r) {
       show(
@@ -56,6 +51,9 @@ export function TransferPage() {
   }
   return (
     <section>
+      <p>
+        Send to a 12-digit account at this bank. Other banks are not supported.
+      </p>
       {receipt && (
         <Alert severity="success">Transfer complete · {receipt}</Alert>
       )}
@@ -78,14 +76,14 @@ export function TransferPage() {
         </label>
         <label>
           To account number
-          <input {...register("receiver")} />
+          <input inputMode="numeric" maxLength={12} {...register("receiver")} />
         </label>
         <label>
           Amount (INR)
           <input inputMode="decimal" {...register("amount")} />
         </label>
         <label>
-          Description (optional){!extra && " · review only"}
+          Description (optional) · review only
           <input {...register("description")} />
         </label>
         {Object.values(errors).map((e) => (
@@ -103,18 +101,40 @@ export function TransferPage() {
           {a.data?.find((x) => x.id === Number(review.source))?.accountNumber}
           <p>To {review.receiver}</p>
           {review.description}
-          {!destination && !extra ? (
+          {destination?.id === Number(review.source) ? (
             <Alert severity="warning">
-              The server requires an account ID. Only your own account numbers
-              can be resolved.
+              Choose a different destination account.
             </Alert>
           ) : (
-            <Button
-              disabled={op.busy || destination?.id === Number(review.source)}
-              onClick={confirm}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void confirm();
+              }}
             >
-              Send money
-            </Button>
+              {!destination && (
+                <>
+                  <Alert severity="warning">
+                    This account is outside your own accounts. Verify the number
+                    with the recipient before sending.
+                  </Alert>
+                  <label>
+                    Re-enter beneficiary account number
+                    <input
+                      required
+                      autoComplete="off"
+                      inputMode="numeric"
+                      pattern={review.receiver}
+                      title="Account numbers must match"
+                      maxLength={12}
+                    />
+                  </label>
+                </>
+              )}
+              <Button type="submit" disabled={op.busy}>
+                Send money
+              </Button>
+            </form>
           )}
         </Modal>
       )}

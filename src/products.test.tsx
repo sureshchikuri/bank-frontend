@@ -57,3 +57,41 @@ it("opens the selected schedule and disables payment when settled", async () => 
     params: undefined,
   });
 });
+it("clears both masked fields immediately on PIN submission", async () => {
+  vi.spyOn(api, "get").mockResolvedValue({
+    data: [{ id: 9, status: "ACTIVE", lastFour: "1234", dailyLimit: 200 }],
+  });
+  const send = vi.spyOn(api, "request").mockResolvedValue({ data: "" });
+  render(
+    <QueryClientProvider client={cache}>
+      <CardsPage />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByText("Change PIN"));
+  const current = screen.getByLabelText("Current PIN") as HTMLInputElement;
+  const replacement = screen.getByLabelText("New PIN") as HTMLInputElement;
+  expect(current.type).toBe("password");
+  expect(replacement.type).toBe("password");
+  fireEvent.change(current, { target: { value: "1234" } });
+  fireEvent.change(replacement, { target: { value: "6789" } });
+  fireEvent.click(screen.getByText("Save"));
+  expect(current.value).toBe("");
+  expect(replacement.value).toBe("");
+  expect(send).toHaveBeenCalledWith(
+    expect.objectContaining({ url: "/cards/9/pin" }),
+  );
+  await screen.findByText("Change PIN");
+});
+it("keeps blocked cards unavailable for self-reactivation", async () => {
+  vi.spyOn(api, "get").mockResolvedValue({
+    data: [{ id: 9, status: "BLOCKED", lastFour: "1234", dailyLimit: 200 }],
+  });
+  render(
+    <QueryClientProvider client={cache}>
+      <CardsPage />
+    </QueryClientProvider>,
+  );
+  await screen.findByText(/Contact the bank/);
+  expect(screen.queryByText("Activate")).toBeNull();
+  expect(screen.queryByText("Change PIN")).toBeNull();
+});
