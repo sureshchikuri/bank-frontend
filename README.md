@@ -44,7 +44,7 @@ The Spring application uses MySQL Connector/J, Flyway MySQL and MySQL-specific S
 | 1–4 | Vite, Axios, React Query, MUI, RHF, Zod, proxy and separate opt-in CORS PR. |
 | 5–9 | Login, activation, registration, protected routes and role-aware layout. Email is the backend username. |
 | 10–12 | Accounts, verified KYC gating, recent activity and dated paginated statements in INR. Verify statement field names and ordering against a live ledger. |
-| 13–16 | Deploy [backend PR 123](https://github.com/sureshchikuri/bank-new-service/pull/123) for transfers to 12-digit accounts within this bank. Other customers’ account numbers require re-entry. No external payment network or saved beneficiary directory is connected. Description is review-only. Cash dialogs are available on admin dashboard and account operations only. Retry an unchanged payment on the same page to reuse its key. After an uncertain outcome reconcile before leaving the page or changing the request. |
+| 13–16 | Deploy [backend PR 123](https://github.com/sureshchikuri/bank-new-service/pull/123) for transfers to 12-digit accounts within this bank. Other customers’ account numbers require re-entry. No external payment network or saved beneficiary directory is connected. Description is review-only. Cash dialogs are available on admin dashboard and account operations only. Retry an unchanged payment within the same signed-in session to reuse its key. Use the read-only status lookup and reconcile uncertain outcomes before changing the request. |
 | 17 | Profile creation and status. The backend omits PAN and Aadhaar from responses. Only suffixes are displayed if supplied. |
 | 18 | Customer cheque status list. Customer deposit and bounce reasons need API support. Administrators can present, clear or bounce by cheque ID. |
 | 19 | Deposit opening and list. One month is explicitly mapped to 30 days. Deploy [backend PR 122](https://github.com/sureshchikuri/bank-new-service/pull/122) for approved-rate quotes. Early closure requires bank.fixed-deposit.premature-closure.enabled=true, enabled in local Compose. The confirmation rechecks the payout before settlement. |
@@ -80,6 +80,14 @@ signed-in session the transfer form reuses the idempotency key for an unresolved
 payment with the same source, recipient and amount, even after page navigation.
 Amounts such as 25 and 25.00 produce the same request. Editing the review-only
 description has no effect. A confirmed success retires that key.
+
+Deploy the backend transfer-status endpoint before enabling this version. For an
+uncertain payment, **Check transfer status** makes a read-only POST to
+`/api/transactions/transfer-status` with the exact original payment and
+`Idempotency-Key`. A valid receipt confirms settlement and refreshes account data.
+A missing, mismatched, unavailable or malformed receipt leaves the key unresolved;
+it does not prove the transfer failed. Check your statement before retrying. The
+lookup and retry cannot run simultaneously.
 
 Reloading, opening another tab or signing in again starts separate in-memory
 state. Check the statement before resubmitting across those boundaries.

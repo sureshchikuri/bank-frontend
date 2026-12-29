@@ -156,3 +156,61 @@ it.each(["100000000000000000", "1.001", "1e5"])(
     expect(request).not.toHaveBeenCalled();
   },
 );
+
+it("recovers an uncertain transfer with the original key and exact payload without resending", async () => {
+  const request = setup().mockResolvedValueOnce({ data: null })
+    .mockResolvedValueOnce({ data: { transactionId: 456 } });
+  const user = { ...customer };
+  await attempt(user, "25");
+  const { button } = await review(user, "025.00");
+  expect(button.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByText("Check transfer status"));
+  await screen.findByText("Transfer complete · 456");
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1][0]).toMatchObject({
+    url: "/transactions/transfer-status", method: "post",
+    headers: request.mock.calls[0][0].headers,
+    data: request.mock.calls[0][0].data,
+  });
+  expect(request.mock.calls[0][0].url).toBe("/transactions/transfer-by-number");
+});
+
+it.each([404, 409, 503, "invalid receipt"])("keeps the original unresolved key after lookup %s", async (failure) => {
+  const request = setup().mockResolvedValueOnce({ data: null });
+  if (typeof failure === "number") request.mockRejectedValueOnce(new Error("Unavailable", { cause: failure }));
+  else request.mockResolvedValueOnce({ data: { transactionId: 5, status: "PENDING" } });
+  request.mockResolvedValueOnce({ data: { transactionId: 789 } });
+  const { button } = await review({ ...customer }, "25");
+  fireEvent.click(button);
+  const check = await screen.findByLabelText(/I checked my statement/);
+  fireEvent.click(check);
+  fireEvent.click(screen.getByText("Check transfer status"));
+  await screen.findByText(/No confirmed receipt available/);
+  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(screen.queryByText(/Transfer complete/)).toBeNull();
+  fireEvent.click(screen.getByLabelText(/I checked my statement/));
+  fireEvent.click(button);
+  await screen.findByText("Transfer complete · 789");
+  expect(request.mock.calls.map(([r]) => r.url)).toEqual([
+    "/transactions/transfer-by-number", "/transactions/transfer-status", "/transactions/transfer-by-number",
+  ]);
+  expect(new Set(request.mock.calls.map(([r]) => r.headers?.["Idempotency-Key"])).size).toBe(1);
+});
+
+it("locks retry and repeated status checks until the lookup finishes", async () => {
+  let finish!: () => void;
+  const request = setup().mockResolvedValueOnce({ data: null })
+    .mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ data: { transactionId: 111 } });
+    }));
+  const { button } = await review({ ...customer }, "25");
+  fireEvent.click(button);
+  const check = await screen.findByText("Check transfer status");
+  fireEvent.click(check);
+  fireEvent.click(check);
+  fireEvent.click(button);
+  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(request).toHaveBeenCalledTimes(2);
+  finish();
+  await screen.findByText("Transfer complete · 111");
+});
