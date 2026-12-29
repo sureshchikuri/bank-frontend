@@ -1,0 +1,56 @@
+import axios from "axios";
+import { QueryClient } from "@tanstack/react-query";
+export const cache = new QueryClient({
+  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+});
+export const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL || "/api",
+  timeout: 20000,
+});
+export const extra = import.meta.env.VITE_EXTENDED_API === "true";
+let token = "";
+export function authorize(t: string) {
+  token = t;
+}
+export function notify(message: string) {
+  window.dispatchEvent(new CustomEvent("notice", { detail: message }));
+}
+api.interceptors.request.use((c) => {
+  if (token) c.headers.Authorization = "Bearer " + token;
+  return c;
+});
+api.interceptors.response.use(
+  (r) => r,
+  (e) => {
+    const code = e.response?.status,
+      path = e.config?.url || "";
+    if (
+      code === 401 &&
+      !path.startsWith("/auth/") &&
+      e.config.headers.Authorization === "Bearer " + token
+    )
+      window.dispatchEvent(new Event("logout"));
+    else if (
+      !(code === 404 && path === "/customers/me") &&
+      !axios.isCancel(e)
+    ) {
+      notify(
+        code === 401
+          ? "Login failed. Check your email, password and activation."
+          : code === 403
+            ? "You do not have access to this operation."
+            : code === 409
+              ? "Request declined. Check available funds, status and request details."
+              : code === 400
+                ? "Check your entries and try again."
+                : code === 404
+                  ? "Record or service unavailable."
+                  : "Unable to confirm the result. Check your activity before retrying.",
+      );
+    }
+    return Promise.reject(new Error("Request failed", { cause: code }));
+  },
+);
+export async function get<T>(url: string, params?: object) {
+  return (await api.get<T>(url, { params })).data;
+}

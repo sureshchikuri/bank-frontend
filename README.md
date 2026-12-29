@@ -1,2 +1,53 @@
 # bank-frontend
-bank services
+
+React and TypeScript client for [bank-new-service](https://github.com/sureshchikuri/bank-new-service). River Bank is a placeholder name. This is an integration build for test data only.
+
+## Local development
+
+Use Node 24 and npm. Start Spring Boot on localhost port 8080, then run the following commands.
+
+```sh
+npm ci
+npm run dev
+```
+
+Visit http://localhost:5173. Vite proxies /api to the backend. For direct cross-origin testing apply [backend PR 118](https://github.com/sureshchikuri/bank-new-service/pull/118), set BANK_LOCAL_CORS=true in Spring and VITE_API_URL=http://localhost:8080/api in .env.local. Never put credentials in VITE variables. Leave VITE_EXTENDED_API unset with the current backend.
+
+Register with an email and password. Request the activation code from the sign-in page after entering the registered email. Verify it, sign in, create the profile, and have an authorized administrator review KYC. The server must provision administrators. Sessions are memory-only and end on reload, unauthorized response or 15 minutes of inactivity. JWT claims only drive UI navigation. The server must authorize every action.
+
+## Verification
+
+```sh
+npm run lint
+npm test
+npm run build
+npx playwright install --with-deps chromium
+npm run e2e
+```
+
+Playwright intercepts API traffic. It assumes activation, verified KYC and a second account, and signs into an admin fixture to deposit funds. It does not verify live settlement. Before release run against an isolated backend with synthetic users, reconcile both balances and ledger references, test expired sessions, failed requests and duplicate keys, and review access controls.
+
+## Local containers
+
+Clone both repositories as siblings with their original names. Set BANK_DB_PASSWORD, MYSQL_ROOT_PASSWORD, BANK_JWT_SECRET and BANK_KYC_KEY (independent base64 encoded 32-byte keys), BANK_MAIL_FROM, BANK_MAIL_HOST, BANK_MAIL_USER and BANK_MAIL_PASSWORD in the shell or an ignored .env. Use a test SMTP service supporting STARTTLS. Run docker compose up --build from bank-frontend. Nginx serves the UI and proxies the API. Only the UI is published to loopback port 5173. Use TLS before any remote deployment.
+
+The Spring application uses MySQL Connector/J, Flyway MySQL and MySQL-specific SQL. The default compose database is MySQL 8.4. An isolated PostgreSQL migration target can be started with POSTGRES_PASSWORD set and docker compose --profile migration up -d postgres. Nothing writes banking data to PostgreSQL yet. A PostgreSQL driver, Flyway module, ported migrations and SQL, and ledger concurrency and reconciliation tests are required before switching the application.
+
+## Integration tracker
+
+| Steps | Coverage and remaining work |
+|---|---|
+| 1–4 | Vite, Axios, React Query, MUI, RHF, Zod, proxy and separate opt-in CORS PR. |
+| 5–9 | Login, activation, registration, protected routes and role-aware layout. Email is the backend username. |
+| 10–12 | Accounts, verified KYC gating, recent activity and dated paginated statements in INR. Verify statement field names and ordering against a live ledger. |
+| 13–16 | Review and submit own-account transfers by resolving numbers to IDs. Description is review-only. Cash dialogs are available on admin dashboard and account operations only. Retry an unchanged payment on the same page to reuse its key. After an uncertain outcome reconcile before leaving the page or changing the request. |
+| 17 | Profile creation and status. The backend omits PAN and Aadhaar from responses. Only suffixes are displayed if supplied. |
+| 18 | Customer cheque status list. Customer deposit and bounce reasons need API support. Administrators can present, clear or bounce by cheque ID. |
+| 19 | Deposit opening and list. One month is explicitly mapped to 30 days. Live maturity estimates use a user-supplied annual rate and quarterly compounding. Bank quotes and penalties need server support. Closure stays disabled without a penalty quote. |
+| 20 | Loan application, lookup by ID, installment schedule and next payment. Live EMI estimates use an illustrative annual rate. Lists and approved rate quotes require backend extensions. |
+| 21 | Card lookup by ID, activation and blocking. Expiry, unblock, direct PIN change and limit updates require backend support. PIN inputs are cleared immediately on submit. |
+| 22–23 | Admin KYC and loan decisions, account status changes and manual clearing by ID. Pending queues require list endpoints. |
+| 24–25 | Paginated daily admin CSV via blob, customer CSV assembled from statement pages, session handling and error notices. |
+| 26–27 | Mocked form and browser tests, production bundle, CI, Dockerfiles and Compose. Live integration, PostgreSQL migration and production readiness are outstanding. |
+
+VITE_EXTENDED_API=true selects proposed contracts for a future compatible server. It changes transfer payloads and enables proposed endpoints including product previews, pending queues, card updates, customer cheque presentation and CSV export. Do not enable against the current release. No live bank credentials or real identity documents should be used.
