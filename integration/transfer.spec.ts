@@ -131,4 +131,10 @@ test("real ledger: lost receipt, session expiry, re-login, reload and cancelled 
   await expect(page.getByText("Transfer submission", {exact:true})).toBeVisible();
   await expect(page.getByRole("heading", {name:"Database connection pool"})).toBeVisible();
   await call(request, "GET", "/admin/monitoring/operations", 403, token);
+  await page.getByRole("tab", {name:"Reconciliation runs"}).click();
+  await page.getByRole("button", {name:"Start new run"}).click();
+  await page.getByRole("button", {name:"Advance next batch"}).click();
+  await expect(page.getByText("Complete", {exact:true})).toBeVisible();
+  await expect(page.getByText("No discrepancies recorded on this page.")).toBeVisible();
+  await call(request,"GET","/admin/reconciliation/runs",403,token);
 });
