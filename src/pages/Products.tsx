@@ -1,3 +1,4 @@
+import { estimate } from "../estimates";
 import { values } from "../types/format";
 import { useState } from "react";
 import { Button, Alert } from "@mui/material";
@@ -84,6 +85,7 @@ export function Products({ loan = false }: { loan?: boolean }) {
   const pending = schedule.data?.find((r) =>
     ["PENDING", "DUE", "OVERDUE", "UNPAID"].includes(String(r.status)),
   );
+  const illustration = estimate(loan, params);
   const preview = useData<Row>(
     extra && Number(params.principal) > 0 && Number(params.tenureMonths) > 0
       ? path + "/preview"
@@ -132,19 +134,38 @@ export function Products({ loan = false }: { loan?: boolean }) {
               name="principal"
               required
               type="number"
-              min=".01"
+              min={loan ? "0.01" : "1000"}
+              max={loan ? undefined : "10000000"}
               step=".01"
             />
           </label>
           <label>
             Tenure in months
-            <input required type="number" name="tenureMonths" min="1" />
+            <input
+              required
+              type="number"
+              name="tenureMonths"
+              min="1"
+              max={loan ? 600 : 122}
+            />
           </label>
           {!loan && (
             <span>
               Each month represents 30 days ·{" "}
               {Number(params.tenureMonths || 0) * 30} days
             </span>
+          )}
+          {!extra && (
+            <label>
+              Illustrative annual rate (%)
+              <input
+                name="rate"
+                type="number"
+                min="0"
+                max="100"
+                step="0.0001"
+              />
+            </label>
           )}
           {preview.data ? (
             <b>
@@ -153,7 +174,13 @@ export function Products({ loan = false }: { loan?: boolean }) {
             </b>
           ) : (
             <small>
-              Rate preview unavailable until the bank supplies a quote.
+              {illustration
+                ? "Estimated " +
+                  (loan ? "monthly EMI" : "maturity value") +
+                  " · " +
+                  money(illustration) +
+                  " at your assumed rate. Actual terms may differ."
+                : "Enter an amount, tenure and rate for an estimate."}
             </small>
           )}
           <Button variant="contained" type="submit" disabled={op.busy}>

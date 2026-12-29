@@ -43,8 +43,8 @@ The Spring application uses MySQL Connector/J, Flyway MySQL and MySQL-specific S
 | 13–16 | Review and submit own-account transfers by resolving numbers to IDs. Description is review-only. Cash dialogs are available on admin dashboard and account operations only. Retry an unchanged payment on the same page to reuse its key. After an uncertain outcome reconcile before leaving the page or changing the request. |
 | 17 | Profile creation and status. The backend omits PAN and Aadhaar from responses. Only suffixes are displayed if supplied. |
 | 18 | Customer cheque status list. Customer deposit and bounce reasons need API support. Administrators can present, clear or bounce by cheque ID. |
-| 19 | Deposit opening and list. One month is explicitly mapped to 30 days. Maturity and penalty quotes need server support. Closure stays disabled without a penalty quote. |
-| 20 | Loan application, lookup by ID, installment schedule and next payment. List and EMI quote require backend extensions. |
+| 19 | Deposit opening and list. One month is explicitly mapped to 30 days. Live maturity estimates use a user-supplied annual rate and quarterly compounding. Bank quotes and penalties need server support. Closure stays disabled without a penalty quote. |
+| 20 | Loan application, lookup by ID, installment schedule and next payment. Live EMI estimates use an illustrative annual rate. Lists and approved rate quotes require backend extensions. |
 | 21 | Card lookup by ID, activation and blocking. Expiry, unblock, direct PIN change and limit updates require backend support. PIN inputs are cleared immediately on submit. |
 | 22–23 | Admin KYC and loan decisions, account status changes and manual clearing by ID. Pending queues require list endpoints. |
 | 24–25 | Paginated daily admin CSV via blob, customer CSV assembled from statement pages, session handling and error notices. |
