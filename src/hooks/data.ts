@@ -46,7 +46,7 @@ export function useOperation() {
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false),
     lock = useRef(false);
-  async function send(url: string, data: object = {}, method = "post") {
+  async function send(url: string, data: object = {}, method = "post", requestKey: string = key) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -55,7 +55,7 @@ export function useOperation() {
         url,
         data,
         method,
-        headers: { "Idempotency-Key": key },
+        headers: { "Idempotency-Key": requestKey },
       });
       setKey(crypto.randomUUID());
       await cache.invalidateQueries();
