@@ -3,6 +3,7 @@ import { Alert, Button, Chip, Tab, Tabs } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "../api/client";
 import type { Row } from "../types";
+import { OperationsPanel } from "./OperationalMetrics";
 
 const views = {
   transactions: {
@@ -118,11 +119,12 @@ function MonitorTable({ kind }: { kind: View }) {
 }
 
 export function MonitoringPage() {
-  const [view, setView] = useState<View>("transactions");
+  const [view, setView] = useState<View | "operations">("transactions");
   return <section>
-    <Tabs value={view} onChange={(_, value: View) => setView(value)} variant="scrollable" scrollButtons="auto" aria-label="Monitoring views">
+    <Tabs value={view} onChange={(_, value: View | "operations") => setView(value)} variant="scrollable" scrollButtons="auto" aria-label="Monitoring views">
       {(Object.keys(views) as View[]).map((key) => <Tab key={key} value={key} label={views[key].label} />)}
+      <Tab value="operations" label="Operational metrics" />
     </Tabs>
-    <MonitorTable key={view} kind={view} />
+    {view === "operations" ? <OperationsPanel /> : <MonitorTable key={view} kind={view} />}
   </section>;
 }

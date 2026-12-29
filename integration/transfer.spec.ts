@@ -127,4 +127,8 @@ test("real ledger: lost receipt, session expiry, re-login, reload and cancelled 
   await expect(page.getByRole("cell", { name: "LEDGER_POSTED" }).first()).toBeVisible();
   await page.getByRole("tab", { name: "Fraud alerts" }).click();
   await expect(page.getByLabel("Review status")).toBeVisible();
+  await page.getByRole("tab", { name: "Operational metrics" }).click();
+  await expect(page.getByText("Transfer submission", {exact:true})).toBeVisible();
+  await expect(page.getByRole("heading", {name:"Database connection pool"})).toBeVisible();
+  await call(request, "GET", "/admin/monitoring/operations", 403, token);
 });

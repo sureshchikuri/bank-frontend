@@ -1,0 +1,59 @@
+import { Alert, Button } from "@mui/material";
+import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
+import { get } from "../api/client";
+
+const count = z.number().int().nonnegative();
+const duration = z.number().nonnegative().nullable();
+const schema = z.object({
+  observedAt: z.string(),
+  http: z.array(z.object({
+    operation: z.string(), requests: count, clientErrors: count, serverErrors: count,
+    meanMs: duration, recentMaxMs: duration,
+  })).max(2),
+  pool: z.object({ active: count, idle: count, pending: count, total: count, maximum: count }).nullable(),
+});
+function ms(value: number | null) {
+  return value === null ? "—" : value.toFixed(2) + " ms";
+}
+
+export function OperationsPanel() {
+  const query = useQuery({
+    queryKey: ["/admin/monitoring/operations"],
+    queryFn: async ({ signal }) => schema.parse(await get<unknown>("/admin/monitoring/operations", undefined, signal)),
+    gcTime: 0,
+  });
+  const snapshot = query.isSuccess ? query.data : null;
+  const pool = snapshot?.pool;
+  return <div role="tabpanel" aria-label="Operational metrics">
+    <p>Current server process only. HTTP counts include retries and reset on restart. Latencies are request measurements, not confirmed transfer totals.</p>
+    <div className="monitor-toolbar">
+      <Button disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh metrics</Button>
+      {snapshot && <span>Observed {new Date(snapshot.observedAt).toLocaleString()}</span>}
+    </div>
+    {query.isLoading && <p role="status">Loading operational metrics…</p>}
+    {query.isError && <Alert severity="error">Operational metrics unavailable. Check the server feature setting or try again.</Alert>}
+    {snapshot && <>
+      {snapshot.http.some(row => row.serverErrors > 0) &&
+        <Alert severity="warning">Server errors have been observed since process start. Investigate using restricted operational logs.</Alert>}
+      <h2>HTTP request health</h2>
+      <div className="scroll"><table>
+        <thead><tr>{["Operation","Requests","4xx responses","5xx responses","Mean latency","Recent max latency"].map(label =>
+          <th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody>{snapshot.http.map(row => <tr key={row.operation}>
+          <td>{row.operation}</td><td>{row.requests}</td><td>{row.clientErrors}</td><td>{row.serverErrors}</td>
+          <td>{ms(row.meanMs)}</td><td>{ms(row.recentMaxMs)}</td>
+        </tr>)}</tbody>
+      </table></div>
+      <h2>Database connection pool</h2>
+      {pool ? <>
+        {(pool.pending > 0 || (pool.maximum > 0 && pool.active >= pool.maximum)) &&
+          <Alert severity="warning">Database connection pool pressure detected. Check active and waiting connections.</Alert>}
+        <div className="scroll"><table>
+          <thead><tr>{["Active","Idle","Waiting","Total","Maximum"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <tbody><tr><td>{pool.active}</td><td>{pool.idle}</td><td>{pool.pending}</td><td>{pool.total}</td><td>{pool.maximum}</td></tr></tbody>
+        </table></div>
+      </> : <p>Connection pool metrics are not available.</p>}
+    </>}
+  </div>;
+}
