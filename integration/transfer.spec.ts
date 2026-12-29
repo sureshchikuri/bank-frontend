@@ -1,0 +1,112 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+
+const origin = "http://127.0.0.1:5173";
+const recovery = "/transactions/transfer-recovery";
+const transfer = "/transactions/transfer-by-number";
+const customer = "browser-customer@example.invalid";
+const administrator = "browser-admin@example.invalid";
+
+async function login(page: Page, password: string) {
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await page.getByLabel("Email address").fill(customer);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
+}
+
+async function call(request: APIRequestContext, method: string, path: string,
+  expected: number, token?: string, data?: object, key?: string) {
+  const response = await request.fetch(origin + "/api" + path, {
+    method, data, maxRedirects: 0,
+    headers: { ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(key ? { "Idempotency-Key": key } : {}) },
+  });
+  expect(response.status(), method + " " + path).toBe(expected);
+  return expected === 204 || expected >= 400 ? undefined : response.json();
+}
+
+test("real ledger: lost receipt, reload, re-login, acknowledgement and cancelled late transfer", async ({ page, request }) => {
+  test.skip(process.env.BANK_TEST_TRANSFER_ENABLED !== "true", "Requires an explicitly enabled disposable banking stack");
+  test.setTimeout(90_000);
+  const password = process.env.BANK_TEST_TRANSFER_PASSWORD;
+  if (!password) throw Error("Set the disposable test password");
+  await page.context().route("**/*", route =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  const token = (await call(request, "POST", "/auth/login", 200, undefined, { email: customer, password })).accessToken;
+  const admin = (await call(request, "POST", "/auth/login", 200, undefined, { email: administrator, password })).accessToken;
+  const profile = await call(request, "POST", "/customers/me", 201, token, {
+    fullName: "Synthetic Browser Customer", dateOfBirth: "1990-01-01", phone: "9999999999",
+    address: "Synthetic test address", pan: "AAAAA0000A", aadhaar: "200000000000",
+  });
+  await call(request, "POST", "/admin/customers/" + profile.id + "/kyc", 200, admin, { decision: "VERIFIED" });
+  const source = await call(request, "POST", "/accounts", 201, token, { type: "SAVINGS" });
+  const target = await call(request, "POST", "/accounts", 201, token, { type: "CURRENT" });
+  await call(request, "POST", "/admin/cash/deposit", 200, admin, { accountId: source.id, amount: "500.00" }, randomUUID());
+
+  let receipt = 0;
+  let key = "";
+  let sends = 0;
+  // The actual server commits the transfer. Intentionally drop only the browser's response.
+  await page.route("**/api/transactions/transfer-by-number", async route => {
+    sends++;
+    key = route.request().headers()["idempotency-key"];
+    const settled = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+    expect(settled.status()).toBe(200);
+    receipt = (await settled.json()).transactionId;
+    expect(Number.isSafeInteger(receipt) && receipt > 0).toBe(true);
+    await route.abort("failed");
+  });
+  await page.goto("/login");
+  await login(page, password);
+  await page.getByText("Transfer", { exact: true }).click();
+  await page.getByLabel("From account").selectOption(String(source.id));
+  await page.getByLabel("To account number").fill(target.accountNumber);
+  await page.getByLabel("Amount (INR)").fill("100.01");
+  await page.getByText("Review transfer", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "₹100.01" })).toBeVisible();
+  await page.getByRole("button", { name: "Send money" }).click();
+  await expect(page.getByText(/Transfer status unknown/)).toBeVisible();
+  expect(sends).toBe(1);
+  expect(key).toMatch(/^[a-f0-9-]{36}$/);
+
+  await page.reload();
+  await login(page, password);
+  await page.getByText("Transfer", { exact: true }).click();
+  await page.getByRole("button", { name: "Review saved transfer" }).click();
+  await expect(page.getByRole("button", { name: "Send money" })).toBeDisabled();
+  await page.getByRole("button", { name: "Check transfer status" }).click();
+  await expect(page.getByText("Transfer complete · " + receipt)).toBeVisible();
+  await page.getByRole("button", { name: "Acknowledge receipt" }).click();
+  await expect(page.getByRole("button", { name: "Acknowledge receipt" })).toHaveCount(0);
+  expect(sends).toBe(1);
+  await page.unroute("**/api/transactions/transfer-by-number");
+
+  const payment = { sourceAccountId: source.id, destinationAccountNumber: target.accountNumber, amount: "25.00" };
+  const cancelled = randomUUID();
+  await call(request, "POST", recovery, 200, token, payment, cancelled);
+  await page.reload();
+  await login(page, password);
+  await page.getByText("Transfer", { exact: true }).click();
+  await page.getByRole("button", { name: "Review saved transfer" }).click();
+  await page.getByRole("button", { name: "Cancel if not settled" }).click();
+  await expect(page.getByText(/Transfer cancelled/)).toBeVisible();
+  // A delayed request with the exact cancelled key must be fenced by the ledger.
+  await call(request, "POST", transfer, 409, token, payment, cancelled);
+  expect(await call(request, "GET", recovery, 200, token)).toEqual([]);
+
+  const sourceAfter = await call(request, "GET", "/accounts/" + source.id, 200, token);
+  const targetAfter = await call(request, "GET", "/accounts/" + target.id, 200, token);
+  expect(Number(sourceAfter.balance)).toBe(399.99);
+  expect(Number(targetAfter.balance)).toBe(100.01);
+  const dates = "?from=" + encodeURIComponent(new Date(Date.now() - 86_400_000).toISOString())
+    + "&to=" + encodeURIComponent(new Date(Date.now() + 86_400_000).toISOString());
+  const debit = await call(request, "GET", "/accounts/" + source.id + "/statement" + dates, 200, token);
+  const credit = await call(request, "GET", "/accounts/" + target.id + "/statement" + dates, 200, token);
+  expect(debit.content).toHaveLength(2);
+  expect(credit.content).toHaveLength(1);
+  expect(debit.content.filter((p: { transactionId: number }) => p.transactionId === receipt)).toHaveLength(1);
+  expect(Number(debit.content.find((p: { transactionId: number }) => p.transactionId === receipt).amount)).toBe(-100.01);
+  expect(credit.content[0].transactionId).toBe(receipt);
+  expect(Number(credit.content[0].amount)).toBe(100.01);
+});
