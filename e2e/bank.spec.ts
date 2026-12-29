@@ -1,3 +1,4 @@
+import { checkCustomer } from "../integration/customer";
 import { test, expect } from "@playwright/test";
 test("registration, verified customer opening, admin cash and transfer", async ({
   page: p,
@@ -111,4 +112,6 @@ test("registration, verified customer opening, admin cash and transfer", async (
   await click("Send money");
   await expect(p.getByText(/Transfer complete · 654/)).toBeVisible();
   expect(transfers).toBe(1);
+  await click("Log out");
+  await checkCustomer(p, "user@example.test", "ExampleOnly123");
 });
