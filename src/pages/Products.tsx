@@ -1,3 +1,4 @@
+import { useProducts } from "../hooks/products";
 import { estimate } from "../estimates";
 import { values } from "../types/format";
 import { useState } from "react";
@@ -54,21 +55,12 @@ export function ChequesPage() {
     </section>
   );
 }
-function Lookup({ set, label }: { set: (id: string) => void; label: string }) {
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        set(values(e.currentTarget).id);
-      }}
-    >
-      <label>
-        {label} ID
-        <input name="id" required pattern="[1-9][0-9]*" />
-      </label>
-      <Button type="submit">Look up {label}</Button>
-    </form>
-  );
+function More({ query }: { query: ReturnType<typeof useProducts> }) {
+  return query.hasNextPage ? (
+    <Button disabled={query.isFetching} onClick={() => query.fetchNextPage()}>
+      Load more
+    </Button>
+  ) : null;
 }
 export function Products({ loan = false }: { loan?: boolean }) {
   const path = loan ? "/loans" : "/fixed-deposits",
@@ -77,8 +69,7 @@ export function Products({ loan = false }: { loan?: boolean }) {
   const [id, set] = useState(""),
     [close, ask] = useState<Row>(),
     [params, change] = useState<Record<string, string>>({});
-  const list = useData<Row[]>(!loan || extra ? path : ""),
-    one = useData<Row>(loan && id ? path + "/" + id : ""),
+  const list = useProducts(path),
     schedule = useData<Row[]>(
       loan && id ? path + "/" + id + "/installments" : "",
     );
@@ -95,7 +86,7 @@ export function Products({ loan = false }: { loan?: boolean }) {
   const quote = useData<Row>(
     extra && close ? path + "/" + close.id + "/closure-preview" : "",
   );
-  const rows = list.data || (one.data ? [one.data] : []);
+  const rows = list.data?.pages.flat() ?? [];
   return (
     <>
       <section>
@@ -189,8 +180,7 @@ export function Products({ loan = false }: { loan?: boolean }) {
         </form>
       </section>
       <section>
-        {loan && !extra && <Lookup label="Loan" set={set} />}
-        <Status query={loan && !extra ? one : list} />
+        <Status query={list} />
         <Table
           rows={rows}
           fields={
@@ -204,6 +194,7 @@ export function Products({ loan = false }: { loan?: boolean }) {
             </Button>
           )}
         />
+        <More query={list} />
         {close && (
           <Modal title="Close deposit early?" close={() => ask(undefined)}>
             {quote.data ? (
@@ -227,6 +218,7 @@ export function Products({ loan = false }: { loan?: boolean }) {
         )}
         {loan && id && (
           <>
+            <Status query={schedule} />
             <h2>Repayment schedule · {id}</h2>
             <Table
               rows={schedule.data || []}
@@ -249,94 +241,107 @@ export function Products({ loan = false }: { loan?: boolean }) {
   );
 }
 export function CardsPage() {
-  const [id, set] = useState(""),
+  const q = useProducts("/cards");
+  const cards = q.data?.pages.flat() ?? [];
+  return (
+    <>
+      <Status query={q} />
+      {q.isSuccess && !cards.length && <p>No cards issued.</p>}
+      <div className="grid">
+        {cards.map((card) => (
+          <CardPanel key={card.id} card={card} />
+        ))}
+      </div>
+      <More query={q} />
+    </>
+  );
+}
+function CardPanel({ card }: { card: Row }) {
+  const id = card.id,
     [dialog, show] = useState(""),
     op = useOperation();
-  const q = useData<Row>(id ? "/cards/" + id : ""),
-    card = q.data;
   return (
     <section>
-      <Lookup label="Card" set={set} />
-      <Status query={q} />
-      {card && (
-        <>
-          <div className="account">
-            {card.type} · {card.status}
-            <h2>••••　••••　••••　{String(card.lastFour).slice(-4)}</h2>Expiry ·{" "}
-            {card.expiry || "Unavailable"}
-          </div>
-          <Button
-            disabled={op.busy}
-            onClick={() => op.send("/cards/" + id + "/block")}
+      <div className="account">
+        {card.type} · {card.status}
+        <h2>••••　••••　••••　{String(card.lastFour).slice(-4)}</h2>Expiry ·{" "}
+        {card.expiry || "Unavailable"}
+      </div>
+      <Button
+        disabled={op.busy}
+        onClick={() => {
+          if (
+            confirm(
+              "Block card ending " + String(card.lastFour).slice(-4) + "?",
+            )
+          )
+            void op.send("/cards/" + id + "/block");
+        }}
+      >
+        Block
+      </Button>
+      <Button
+        disabled={op.busy || !extra}
+        onClick={() => op.send("/cards/" + id + "/unblock")}
+      >
+        Unblock
+      </Button>
+      {["Activate", "Change PIN", "Daily limit"].map((x) => (
+        <Button
+          key={x}
+          disabled={x !== "Activate" && !extra}
+          onClick={() => show(x)}
+        >
+          {x}
+        </Button>
+      ))}
+      {!extra && (
+        <p>
+          For PIN resets, contact an administrator before reactivation. Limit
+          changes are unavailable.
+        </p>
+      )}
+      {dialog && (
+        <Modal title={dialog} close={() => show("")}>
+          <form
+            autoComplete="off"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const f = e.currentTarget,
+                limit = dialog === "Daily limit";
+              const request = op.send(
+                "/cards/" +
+                  id +
+                  "/" +
+                  (limit
+                    ? "daily-limit"
+                    : dialog === "Activate"
+                      ? "activate"
+                      : "pin"),
+                values(f),
+              );
+              f.reset();
+              if (await request) {
+                show("");
+                notify("Card updated");
+              }
+            }}
           >
-            Block
-          </Button>
-          <Button
-            disabled={op.busy || !extra}
-            onClick={() => op.send("/cards/" + id + "/unblock")}
-          >
-            Unblock
-          </Button>
-          {["Activate", "Change PIN", "Daily limit"].map((x) => (
-            <Button
-              key={x}
-              disabled={x !== "Activate" && !extra}
-              onClick={() => show(x)}
-            >
-              {x}
-            </Button>
-          ))}
-          {!extra && (
-            <p>
-              For PIN resets, contact an administrator before reactivation.
-              Limit changes are unavailable.
-            </p>
-          )}
-          {dialog && (
-            <Modal title={dialog} close={() => show("")}>
-              <form
+            <label>
+              {dialog === "Daily limit" ? "New limit" : "New PIN"}
+              <input
+                type="password"
                 autoComplete="off"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const f = e.currentTarget,
-                    limit = dialog === "Daily limit";
-                  const request = op.send(
-                    "/cards/" +
-                      id +
-                      "/" +
-                      (limit
-                        ? "daily-limit"
-                        : dialog === "Activate"
-                          ? "activate"
-                          : "pin"),
-                    values(f),
-                  );
-                  f.reset();
-                  if (await request) {
-                    show("");
-                    notify("Card updated");
-                  }
-                }}
-              >
-                <label>
-                  {dialog === "Daily limit" ? "New limit" : "New PIN"}
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    required
-                    name={dialog === "Daily limit" ? "dailyLimit" : "pin"}
-                    pattern={
-                      dialog === "Daily limit" ? "[1-9][0-9]*" : "[0-9]{4}"
-                    }
-                  />
-                </label>
-                <Button disabled={op.busy} type="submit">
-                  Save
-                </Button>
-              </form>
-            </Modal>
-          )}
-        </>
+                required
+                name={dialog === "Daily limit" ? "dailyLimit" : "pin"}
+                pattern={dialog === "Daily limit" ? "[1-9][0-9]*" : "[0-9]{4}"}
+              />
+            </label>
+            <Button disabled={op.busy} type="submit">
+              Save
+            </Button>
+          </form>
+        </Modal>
       )}
     </section>
   );

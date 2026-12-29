@@ -15,6 +15,10 @@ Visit http://localhost:5173. Vite proxies /api to the backend. For direct cross-
 
 Register with an email and password. Request the activation code from the sign-in page after entering the registered email. Verify it, sign in, create the profile, and have an authorized administrator review KYC. The server must provision administrators. Sessions are memory-only and end on reload, unauthorized response or 15 minutes of inactivity. JWT claims only drive UI navigation. The server must authorize every action.
 
+## Customer product lists
+
+Deploy [bank-new-service PR 120](https://github.com/sureshchikuri/bank-new-service/pull/120) first. Enable BANK_CARD_QUERY_ENABLED and BANK_LOAN_QUERY_ENABLED. The customer screens request 20 rows at a time using afterId. No extended API switch is needed.
+
 ## Verification
 
 ```sh
@@ -44,8 +48,8 @@ The Spring application uses MySQL Connector/J, Flyway MySQL and MySQL-specific S
 | 17 | Profile creation and status. The backend omits PAN and Aadhaar from responses. Only suffixes are displayed if supplied. |
 | 18 | Customer cheque status list. Customer deposit and bounce reasons need API support. Administrators can present, clear or bounce by cheque ID. |
 | 19 | Deposit opening and list. One month is explicitly mapped to 30 days. Live maturity estimates use a user-supplied annual rate and quarterly compounding. Bank quotes and penalties need server support. Closure stays disabled without a penalty quote. |
-| 20 | Loan application, lookup by ID, installment schedule and next payment. Live EMI estimates use an illustrative annual rate. Lists and approved rate quotes require backend extensions. |
-| 21 | Card lookup by ID, activation and blocking. Expiry, unblock, direct PIN change and limit updates require backend support. PIN inputs are cleared immediately on submit. |
+| 20 | Loan application, customer loan list, installment schedule and next payment. Live EMI estimates use an illustrative annual rate. Approved rate quotes require backend extensions. |
+| 21 | Masked card list, activation and blocking. Expiry, unblock, direct PIN change and limit updates require backend support. PIN inputs are cleared immediately on submit. |
 | 22–23 | Admin KYC and loan decisions, account status changes and manual clearing by ID. Pending queues require list endpoints. |
 | 24–25 | Paginated daily admin CSV via blob, customer CSV assembled from statement pages, session handling and error notices. |
 | 26–27 | Mocked form and browser tests, production bundle, CI, Dockerfiles and Compose. Live integration, PostgreSQL migration and production readiness are outstanding. |
