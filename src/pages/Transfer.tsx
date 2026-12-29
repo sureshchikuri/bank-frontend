@@ -82,7 +82,7 @@ export function TransferPage() {
   const tracker = user ? trackerFor(user) : local;
   const [waiting, setWaiting] = useState(false);
   const [checked, acknowledge] = useState(false);
-  const [lookupUnavailable, setLookupUnavailable] = useState(false);
+  const [lookupState, setLookupState] = useState<"unchecked" | "absent" | "unavailable">("unchecked");
   const [recoveryMessage, setRecoveryMessage] = useState("");
   const [receiptKey, setReceiptKey] = useState("");
   const [closing, setClosing] = useState(false);
@@ -105,13 +105,13 @@ export function TransferPage() {
   const payment = review && paymentFor(review);
   const identity = JSON.stringify(payment);
   const attempt = useSyncExternalStore(tracker.subscribe, () => tracker.read(identity));
-  const blocked = waiting || op.busy || attempt?.sending || (attempt?.uncertain && !checked);
+  const blocked = waiting || op.busy || attempt?.sending || (attempt?.uncertain && (lookupState !== "absent" || !checked));
 
   async function confirm() {
     if (!payment || blocked || tracker.read(identity) !== attempt) return;
     const key = attempt?.key ?? crypto.randomUUID();
     acknowledge(false);
-    setLookupUnavailable(false);
+    setLookupState("unchecked");
     setRecoveryMessage("");
     tracker.update(identity, { key, sending: true, uncertain: !!attempt?.uncertain });
     let prepared: Recovery;
@@ -165,7 +165,7 @@ export function TransferPage() {
     if (!payment || !attempt?.uncertain || attempt.sending || waiting || op.busy ||
         tracker.read(identity) !== attempt) return;
     acknowledge(false);
-    setLookupUnavailable(false);
+    setLookupState("unchecked");
     tracker.update(identity, { ...attempt, sending: true });
     try {
       const response = await api.request({
@@ -180,9 +180,9 @@ export function TransferPage() {
       reset();
       set(undefined);
       void cache.invalidateQueries();
-    } catch {
+    } catch (error) {
       tracker.update(identity, { ...attempt, sending: false });
-      setLookupUnavailable(true);
+      setLookupState(error instanceof Error && error.cause === 404 ? "absent" : "unavailable");
     }
   }
   function recover(item: Recovery) {
@@ -193,7 +193,7 @@ export function TransferPage() {
     const prior = tracker.read(id);
     if (!prior?.sending) tracker.update(id, { key: item.key, sending: false, uncertain: true });
     acknowledge(false);
-    setLookupUnavailable(false);
+    setLookupState("unchecked");
     setRecoveryMessage("");
     setWaiting(!!prior?.sending);
     reset(v);
@@ -268,7 +268,7 @@ export function TransferPage() {
           setReceiptKey("");
           setRecoveryMessage("");
           acknowledge(false);
-          setLookupUnavailable(false);
+          setLookupState("unchecked");
           setWaiting(!!tracker.read(JSON.stringify(paymentFor(v)))?.sending);
           set(v);
         })}
@@ -359,15 +359,16 @@ export function TransferPage() {
                   <Button type="button" onClick={() => void cancelRecovery()}>
                     Cancel if not settled
                   </Button>
-                  {lookupUnavailable && (
+                  {lookupState === "absent" && (
                     <p role="status">No confirmed receipt available. This does not mean
                       the transfer failed. Check your statement before retrying.</p>
                   )}
-                  <label>
+                  {lookupState === "unavailable" && <p role="status">Status service unavailable. Retry the status check, not the payment.</p>}
+                  {lookupState === "absent" && <label>
                     <input type="checkbox" checked={checked}
                       onChange={(e) => acknowledge(e.target.checked)} />
                     I checked my statement and found no debit
-                  </label>
+                  </label>}
                 </Alert>
               )}
               <Button type="submit" disabled={!!blocked}>

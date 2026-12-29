@@ -80,6 +80,13 @@ test("real ledger: lost receipt, session expiry, re-login, reload and cancelled 
   await page.getByText("Transfer", { exact: true }).click();
   await page.getByRole("button", { name: "Review saved transfer" }).click();
   await expect(page.getByRole("button", { name: "Send money" })).toBeDisabled();
+  // Simulate a status-service outage before allowing a real read-only lookup.
+  await page.route("**/api/transactions/transfer-status", route => route.fulfill({status: 503, body: "{}"}), {times: 1});
+  await page.getByRole("button", { name: "Check transfer status" }).click();
+  await expect(page.getByText(/Status service unavailable/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send money" })).toBeDisabled();
+  await expect(page.getByLabel(/I checked my statement/)).toHaveCount(0);
+  expect(sends).toBe(1);
   await page.getByRole("button", { name: "Check transfer status" }).click();
   await expect(page.getByText("Transfer complete · " + receipt)).toBeVisible();
   await page.getByRole("button", { name: "Acknowledge receipt" }).click();
