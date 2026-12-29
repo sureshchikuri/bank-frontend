@@ -46,7 +46,7 @@ it("rejects zero and preserves the key after failure", async () => {
     data: {
       content: [
         { id: 1, accountNumber: "111" },
-        { id: 2, accountNumber: "222" },
+        { id: 2, accountNumber: "222222222222" },
       ],
       totalPages: 1,
     },
@@ -62,7 +62,7 @@ it("rejects zero and preserves the key after failure", async () => {
   );
   await screen.findByText("111");
   fill("From account", "1");
-  fill("To account number", "222");
+  fill("To account number", "222222222222");
   fill("Amount (INR)", "0");
   fireEvent.click(screen.getByText("Review transfer"));
   expect(await screen.findByText("Amount must be positive")).toBeTruthy();

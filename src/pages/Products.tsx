@@ -3,7 +3,7 @@ import { useQuote } from "../hooks/quote";
 import { values } from "../types/format";
 import { useState } from "react";
 import { Button, Alert } from "@mui/material";
-import { extra, notify } from "../api/client";
+import { extra, notify, cache } from "../api/client";
 import { useAccounts, useData, useOperation } from "../hooks/data";
 import {
   Modal,
@@ -328,38 +328,42 @@ function CardPanel({ card }: { card: Row }) {
         <h2>••••　••••　••••　{String(card.lastFour).slice(-4)}</h2>Expiry ·{" "}
         {card.expiry || "Unavailable"}
       </div>
-      <Button
-        disabled={op.busy}
-        onClick={() => {
-          if (
-            confirm(
-              "Block card ending " + String(card.lastFour).slice(-4) + "?",
-            )
-          )
-            void op.send("/cards/" + id + "/block");
-        }}
-      >
-        Block
-      </Button>
-      <Button
-        disabled={op.busy || !extra}
-        onClick={() => op.send("/cards/" + id + "/unblock")}
-      >
-        Unblock
-      </Button>
-      {["Activate", "Change PIN", "Daily limit"].map((x) => (
-        <Button
-          key={x}
-          disabled={x !== "Activate" && !extra}
-          onClick={() => show(x)}
-        >
-          {x}
+      <p>
+        Card ID {id} · Daily limit {money(card.dailyLimit)}
+      </p>
+      {card.status === "ACTIVE" && (
+        <>
+          <Button
+            disabled={op.busy}
+            onClick={() => {
+              if (
+                confirm(
+                  "Block card ending " +
+                    String(card.lastFour).slice(-4) +
+                    "? An administrator must authorize reactivation.",
+                )
+              )
+                void op.send("/cards/" + id + "/block");
+            }}
+          >
+            Block
+          </Button>
+          {["Change PIN", "Reduce daily limit"].map((x) => (
+            <Button key={x} disabled={op.busy} onClick={() => show(x)}>
+              {x}
+            </Button>
+          ))}
+        </>
+      )}
+      {card.status === "INACTIVE" && (
+        <Button disabled={op.busy} onClick={() => show("Activate")}>
+          Activate
         </Button>
-      ))}
-      {!extra && (
+      )}
+      {card.status === "BLOCKED" && (
         <p>
-          For PIN resets, contact an administrator before reactivation. Limit
-          changes are unavailable.
+          Contact the bank to authorize a reset for card #{id}. After approval,
+          activate with a new PIN.
         </p>
       )}
       {dialog && (
@@ -369,7 +373,22 @@ function CardPanel({ card }: { card: Row }) {
             onSubmit={async (e) => {
               e.preventDefault();
               const f = e.currentTarget,
-                limit = dialog === "Daily limit";
+                limit = dialog === "Reduce daily limit";
+              const data = values(f);
+              if (
+                limit &&
+                (!(Number(data.dailyLimit) > 0) ||
+                  Number(data.dailyLimit) >= Number(card.dailyLimit))
+              ) {
+                f.reset();
+                notify("Enter a positive amount below the current limit.");
+                return;
+              }
+              if (data.currentPin && data.currentPin === data.pin) {
+                f.reset();
+                notify("Choose a different PIN.");
+                return;
+              }
               const request = op.send(
                 "/cards/" +
                   id +
@@ -379,23 +398,54 @@ function CardPanel({ card }: { card: Row }) {
                     : dialog === "Activate"
                       ? "activate"
                       : "pin"),
-                values(f),
+                data,
               );
               f.reset();
               if (await request) {
                 show("");
                 notify("Card updated");
+              } else {
+                show("");
+                void cache.invalidateQueries({
+                  queryKey: ["products", "/cards"],
+                });
               }
             }}
           >
+            {dialog !== "Activate" && (
+              <>
+                <p>Three incorrect attempts block the card.</p>
+                <label>
+                  Current PIN
+                  <input
+                    type="password"
+                    name="currentPin"
+                    required
+                    autoComplete="off"
+                    inputMode="numeric"
+                    pattern="[0-9]{4}"
+                    maxLength={4}
+                  />
+                </label>
+              </>
+            )}
+            {dialog === "Reduce daily limit" && (
+              <p>
+                Only reductions are supported. You cannot raise this limit here.
+              </p>
+            )}
             <label>
-              {dialog === "Daily limit" ? "New limit" : "New PIN"}
+              {dialog === "Reduce daily limit" ? "New limit" : "New PIN"}
               <input
                 type="password"
                 autoComplete="off"
                 required
-                name={dialog === "Daily limit" ? "dailyLimit" : "pin"}
-                pattern={dialog === "Daily limit" ? "[1-9][0-9]*" : "[0-9]{4}"}
+                name={dialog === "Reduce daily limit" ? "dailyLimit" : "pin"}
+                pattern={
+                  dialog === "Reduce daily limit"
+                    ? "[0-9]+([.][0-9]{1,2})?"
+                    : "[0-9]{4}"
+                }
               />
             </label>
             <Button disabled={op.busy} type="submit">
