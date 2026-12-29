@@ -5,6 +5,7 @@ import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button, Alert } from "@mui/material";
+import { api, cache } from "../api/client";
 import { useAccounts, useOperation } from "../hooks/data";
 import { Modal } from "../components/Common";
 import { money } from "../types";
@@ -67,6 +68,7 @@ export function TransferPage() {
   const tracker = user ? trackerFor(user) : local;
   const [waiting, setWaiting] = useState(false);
   const [checked, acknowledge] = useState(false);
+  const [lookupUnavailable, setLookupUnavailable] = useState(false);
   const a = useAccounts(),
     op = useOperation(),
     [review, set] = useState<Payment>(),
@@ -87,6 +89,7 @@ export function TransferPage() {
     if (!payment || blocked || tracker.read(identity) !== attempt) return;
     const key = attempt?.key ?? crypto.randomUUID();
     acknowledge(false);
+    setLookupUnavailable(false);
     tracker.update(identity, { key, sending: true, uncertain: !!attempt?.uncertain });
     let uncertain = true;
     const r = await op.send(
@@ -108,6 +111,29 @@ export function TransferPage() {
     reset();
     set(undefined);
   }
+  async function checkStatus() {
+    if (!payment || !attempt?.uncertain || attempt.sending || waiting || op.busy ||
+        tracker.read(identity) !== attempt) return;
+    acknowledge(false);
+    setLookupUnavailable(false);
+    tracker.update(identity, { ...attempt, sending: true });
+    try {
+      const response = await api.request({
+        url: "/transactions/transfer-status", method: "post", data: payment,
+        headers: { "Idempotency-Key": attempt.key },
+      });
+      const result = ledgerReceipt.safeParse(response.data);
+      if (!result.success) throw new Error("Invalid receipt");
+      tracker.update(identity);
+      show(String(result.data.transactionId));
+      reset();
+      set(undefined);
+      void cache.invalidateQueries();
+    } catch {
+      tracker.update(identity, { ...attempt, sending: false });
+      setLookupUnavailable(true);
+    }
+  }
   return (
     <section>
       <p>
@@ -120,6 +146,7 @@ export function TransferPage() {
         onSubmit={handleSubmit((v) => {
           show("");
           acknowledge(false);
+          setLookupUnavailable(false);
           setWaiting(!!tracker.read(JSON.stringify(paymentFor(v)))?.sending);
           set(v);
         })}
@@ -152,12 +179,12 @@ export function TransferPage() {
             {e.message}
           </span>
         ))}
-        <Button variant="contained" type="submit" disabled={op.busy}>
+        <Button variant="contained" type="submit" disabled={op.busy || !!attempt?.sending}>
           Review transfer
         </Button>
       </form>
       {review && payment && (
-        <Modal title="Confirm transfer" close={() => set(undefined)}>
+        <Modal title="Confirm transfer" close={() => { if (!attempt?.sending) set(undefined); }}>
           <h2>{money(payment.amount)}</h2>From{" "}
           {a.data?.find((x) => x.id === Number(review.source))?.accountNumber}
           <p>To {review.receiver}</p>
@@ -193,7 +220,7 @@ export function TransferPage() {
                 </>
               )}
               {attempt?.sending ? (
-                <Alert severity="info">Transfer in progress. Please wait.</Alert>
+                <Alert severity="info">Transfer request in progress. Please wait.</Alert>
               ) : waiting ? (
                 <Alert severity="warning">
                   The earlier request ended. Close this review and check your statement
@@ -203,6 +230,13 @@ export function TransferPage() {
                 <Alert severity="warning">
                   Transfer status unknown. Check your statement before retrying.
                   If you see a debit or are unsure, contact the bank.
+                  <Button type="button" onClick={() => void checkStatus()}>
+                    Check transfer status
+                  </Button>
+                  {lookupUnavailable && (
+                    <p role="status">No confirmed receipt available. This does not mean
+                      the transfer failed. Check your statement before retrying.</p>
+                  )}
                   <label>
                     <input type="checkbox" checked={checked}
                       onChange={(e) => acknowledge(e.target.checked)} />
