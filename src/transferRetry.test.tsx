@@ -98,3 +98,28 @@ it("keeps a reopened review locked when the earlier request finishes", async () 
   fireEvent.click(second.button);
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  null,
+  {},
+  { id: 7 },
+  { transactionId: 0 },
+  { transactionId: -1 },
+  { transactionId: 2.5 },
+  { transactionId: Number.MAX_SAFE_INTEGER + 1 },
+  { transactionId: "unknown" },
+  { transactionId: 7, status: "PENDING" },
+])("requires statement review for an invalid receipt %j", async (data) => {
+  const request = setup()
+    .mockResolvedValueOnce({ data })
+    .mockResolvedValueOnce({ data: { transactionId: 987 } });
+  const { button } = await review({ ...customer }, "25");
+  fireEvent.click(button);
+  const check = await screen.findByLabelText(/I checked my statement/);
+  expect(screen.queryByText(/Transfer complete/)).toBeNull();
+  expect(button.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(check);
+  fireEvent.click(button);
+  await screen.findByText("Transfer complete · 987");
+  expect(request.mock.calls[1][0].headers).toEqual(request.mock.calls[0][0].headers);
+});
