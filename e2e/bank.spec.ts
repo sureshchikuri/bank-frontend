@@ -12,6 +12,7 @@ test("registration, verified customer opening, admin cash and transfer", async (
       status: "ACTIVE",
     },
   ];
+  const transferKeys: string[] = [];
   let transfers = 0,
     registered = false,
     admin = false;
@@ -57,7 +58,8 @@ test("registration, verified customer opening, admin cash and transfer", async (
         expect(body.destinationAccountNumber).toBe("300000000001");
         expect(req.headers()["idempotency-key"]).toBeTruthy();
         transfers++;
-        json = { transactionId: 654 };
+        transferKeys.push(req.headers()["idempotency-key"]);
+        json = transfers === 1 ? {} : { transactionId: 654 };
       } else throw Error(path);
     }
     await route.fulfill({ json });
@@ -110,8 +112,15 @@ test("registration, verified customer opening, admin cash and transfer", async (
     .getByLabel("Re-enter beneficiary account number")
     .fill("300000000001");
   await click("Send money");
+  await expect(p.getByText(/Transfer status unknown/)).toBeVisible();
+  await expect(p.getByText("Send money")).toBeDisabled();
+  await expect(p.getByText(/Transfer complete/)).toHaveCount(0);
+  await p.getByLabel(/I checked my statement/).check();
+  await click("Send money");
   await expect(p.getByText(/Transfer complete · 654/)).toBeVisible();
-  expect(transfers).toBe(1);
+  expect(transfers).toBe(2);
+  expect(transferKeys[0]).toBeTruthy();
+  expect(transferKeys[1]).toBe(transferKeys[0]);
   await click("Log out");
   await checkCustomer(p, "user@example.test", "ExampleOnly123");
 });
