@@ -1,3 +1,5 @@
+import Decimal from "decimal.js";
+import { useAuth, type Session } from "../context/session";
 import { useState } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -17,7 +19,12 @@ const schema = z.object({
   description: z.string().max(140),
 });
 type Payment = z.infer<typeof schema>;
+// Keep unresolved transfers across route changes, scoped to the login object.
+const pending = new WeakMap<Session, Map<string, string>>();
+
 export function TransferPage() {
+  const { user } = useAuth();
+  const [localKeys] = useState(() => new Map<string, string>());
   const a = useAccounts(),
     op = useOperation(),
     [review, set] = useState<Payment>(),
@@ -30,13 +37,20 @@ export function TransferPage() {
   } = useForm<Payment>({ resolver: zodResolver(schema) });
   const destination = a.data?.find((x) => x.accountNumber === review?.receiver);
   async function confirm() {
-    if (!review) return;
-    const r = await op.send("/transactions/transfer-by-number", {
+    if (!review || op.busy) return;
+    const payment = {
       sourceAccountId: Number(review.source),
-      amount: review.amount,
+      amount: new Decimal(review.amount).toFixed(2),
       destinationAccountNumber: review.receiver,
-    });
+    };
+    const keys = user ? pending.get(user) ?? new Map<string, string>() : localKeys;
+    if (user) pending.set(user, keys);
+    const identity = JSON.stringify(payment);
+    const key = keys.get(identity) ?? crypto.randomUUID();
+    keys.set(identity, key);
+    const r = await op.send("/transactions/transfer-by-number", payment, "post", key);
     if (r) {
+      if (keys.get(identity) === key) keys.delete(identity);
       show(
         String(
           r.referenceNumber ||
