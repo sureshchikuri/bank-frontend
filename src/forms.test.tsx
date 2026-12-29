@@ -70,6 +70,11 @@ it("rejects zero and preserves the key after failure", async () => {
   fireEvent.click(screen.getByText("Review transfer"));
   const button = await screen.findByText("Send money");
   fireEvent.click(button);
+  const check = await screen.findByLabelText(/I checked my statement/);
+  expect(button.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(button);
+  expect(send).toHaveBeenCalledTimes(1);
+  fireEvent.click(check);
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
   fireEvent.click(button);
   await screen.findByText(/Transfer complete/);
