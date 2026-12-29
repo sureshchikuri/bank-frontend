@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run src",
+    "e2e:live": "playwright test --config integration/playwright.config.ts",
     "e2e": "playwright test"
   },
   "dependencies": {

@@ -55,3 +55,20 @@ The Spring application uses MySQL Connector/J, Flyway MySQL and MySQL-specific S
 | 26–27 | Mocked form and browser tests, production bundle, CI, Dockerfiles and Compose. Live integration, PostgreSQL migration and production readiness are outstanding. |
 
 VITE_EXTENDED_API=true selects proposed contracts for a future compatible server. It enables proposed customer cheque presentation and CSV export endpoints. Do not enable against the current release. No live bank credentials or real identity documents should be used.
+
+## Local Spring Boot browser check
+
+Use a trusted, isolated local stack with synthetic data. Start Compose as above or
+start Spring Boot and Vite with the default /api proxy. The frontend must be at
+http://127.0.0.1:5173. Install Chromium with `npx playwright install chromium`
+or set CHROMIUM_PATH. Use an activated customer with a profile and at least one
+account. Supply BANK_TEST_EMAIL and BANK_TEST_PASSWORD through the test process
+environment only. Never use real credentials or commit test output.
+
+Run `npm run e2e:live`. The test checks login, profile, accounts, statement
+pagination, logout and protected navigation. It sends no payment requests.
+External browser requests are blocked. Use a local backend and database since
+the browser cannot inspect the proxy's upstream destination.
+
+The default CI suite exercises the same steps with mocked responses. Only the
+separate live command tests the running API. Neither checks live settlement.
