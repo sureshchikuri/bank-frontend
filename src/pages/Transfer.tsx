@@ -9,6 +9,10 @@ import { useAccounts, useOperation } from "../hooks/data";
 import { Modal } from "../components/Common";
 import { money } from "../types";
 
+// LedgerService.Receipt contains only the generated transaction ID.
+// Reject unsafe JSON numbers rather than displaying a rounded reference.
+const ledgerReceipt = z.strictObject({ transactionId: z.int().positive() });
+
 const schema = z.object({
   source: z.string().min(1, "Select an account"),
   receiver: z.string().regex(/^[0-9]{12}$/, "Enter a 12-digit account number"),
@@ -91,25 +95,17 @@ export function TransferPage() {
         uncertain = ![400, 401, 403, 404, 422, 423].includes(Number(status));
       },
     );
-    if (!r) {
+    const result = ledgerReceipt.safeParse(r);
+    if (!result.success) {
       tracker.update(identity, {
         key, sending: false, uncertain: uncertain || !!attempt?.uncertain,
       });
       return;
     }
     tracker.update(identity);
-    if (r) {
-      show(
-        String(
-          r.referenceNumber ||
-            r.transactionId ||
-            r.id ||
-            "Check statement for reference",
-        ),
-      );
-      reset();
-      set(undefined);
-    }
+    show(String(result.data.transactionId));
+    reset();
+    set(undefined);
   }
   return (
     <section>
