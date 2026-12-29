@@ -1,5 +1,5 @@
 import { useProducts } from "../hooks/products";
-import { estimate } from "../estimates";
+import { useQuote } from "../hooks/quote";
 import { values } from "../types/format";
 import { useState } from "react";
 import { Button, Alert } from "@mui/material";
@@ -76,16 +76,18 @@ export function Products({ loan = false }: { loan?: boolean }) {
   const pending = schedule.data?.find((r) =>
     ["PENDING", "DUE", "OVERDUE", "UNPAID"].includes(String(r.status)),
   );
-  const illustration = estimate(loan, params);
-  const preview = useData<Row>(
-    extra && Number(params.principal) > 0 && Number(params.tenureMonths) > 0
-      ? path + "/preview"
-      : "",
-    params,
-  );
+  const preview = useQuote(loan, params);
   const quote = useData<Row>(
-    extra && close ? path + "/" + close.id + "/closure-preview" : "",
+    close ? path + "/" + close.id + "/closure-preview" : "",
   );
+  const offer = quote.data;
+  const eligible =
+    offer &&
+    !quote.isFetching &&
+    !quote.isError &&
+    Number.isFinite(offer.penalty) &&
+    Number.isFinite(offer.payout) &&
+    Number(offer.payout) > 0;
   const rows = list.data?.pages.flat() ?? [];
   return (
     <>
@@ -95,6 +97,13 @@ export function Products({ loan = false }: { loan?: boolean }) {
           onSubmit={async (e) => {
             e.preventDefault();
             const v = values(e.currentTarget);
+            if (
+              !preview.data ||
+              v.principal !== params.principal ||
+              v.tenureMonths !== params.tenureMonths ||
+              v.type !== params.type
+            )
+              return;
             const r = await op.send(path, {
               accountId: Number(v.accountId),
               principal: v.principal,
@@ -146,35 +155,43 @@ export function Products({ loan = false }: { loan?: boolean }) {
               {Number(params.tenureMonths || 0) * 30} days
             </span>
           )}
-          {!extra && (
-            <label>
-              Illustrative annual rate (%)
-              <input
-                name="rate"
-                type="number"
-                min="0"
-                max="100"
-                step="0.0001"
-              />
-            </label>
-          )}
-          {preview.data ? (
-            <b>
-              {loan ? "Monthly EMI" : "Maturity value"}{" "}
-              {money(preview.data[loan ? "emi" : "maturityAmount"])}
-            </b>
-          ) : (
-            <small>
-              {illustration
-                ? "Estimated " +
-                  (loan ? "monthly EMI" : "maturity value") +
-                  " · " +
-                  money(illustration) +
-                  " at your assumed rate. Actual terms may differ."
-                : "Enter an amount, tenure and rate for an estimate."}
-            </small>
-          )}
-          <Button variant="contained" type="submit" disabled={op.busy}>
+          <div aria-live="polite">
+            {preview.data ? (
+              <>
+                <strong>
+                  {loan ? "Monthly EMI" : "Maturity value"} ·{" "}
+                  {money(preview.data.value)}
+                </strong>
+                <p>
+                  Annual rate {preview.data.annualRate}%{" "}
+                  {preview.data.maturesOn &&
+                    " · Matures " + preview.data.maturesOn}
+                </p>
+                <small>
+                  Indicative quote. The bank verifies the terms again when
+                  processing your request.
+                </small>
+              </>
+            ) : preview.error ? (
+              <>
+                <p>No bank quote available for these terms.</p>
+                <Button type="button" onClick={() => preview.retry()}>
+                  Retry quote
+                </Button>
+              </>
+            ) : (
+              <p>
+                {preview.valid
+                  ? "Checking bank rates…"
+                  : "Enter a valid amount and tenure for a bank quote."}
+              </p>
+            )}
+          </div>
+          <Button
+            variant="contained"
+            type="submit"
+            disabled={op.busy || !preview.data}
+          >
             {loan ? "Apply for loan" : "Open deposit"}
           </Button>
         </form>
@@ -189,7 +206,10 @@ export function Products({ loan = false }: { loan?: boolean }) {
               : "id principal annualRate maturesOn status payoutAmount"
           }
           action={(r) => (
-            <Button onClick={() => (loan ? set(String(r.id)) : ask(r))}>
+            <Button
+              disabled={!loan && r.status !== "ACTIVE"}
+              onClick={() => (loan ? set(String(r.id)) : ask(r))}
+            >
               {loan ? "Schedule" : "Close"}
             </Button>
           )}
@@ -197,19 +217,60 @@ export function Products({ loan = false }: { loan?: boolean }) {
         <More query={list} />
         {close && (
           <Modal title="Close deposit early?" close={() => ask(undefined)}>
-            {quote.data ? (
-              <p>Penalty {money(quote.data.penalty)}</p>
+            {eligible ? (
+              <>
+                <p>
+                  Deposit #{close.id} · {offer.businessDate}
+                </p>
+                <p>
+                  Interest earned {money(offer.interest)} at{" "}
+                  {offer.effectiveAnnualRate}%
+                </p>
+                <p>Policy penalty · {offer.penaltyPoints} percentage points</p>
+                <p>Interest reduction · {money(offer.penalty)}</p>
+                <strong>Net payout · {money(offer.payout)}</strong>
+                <p>Closing this deposit is permanent.</p>
+              </>
+            ) : quote.isFetching ? (
+              <p>Checking payout…</p>
             ) : (
               <Alert severity="warning">
-                Penalty unavailable. Closure is disabled until a quote is
-                available.
+                No current payout available. Closure is disabled.
               </Alert>
             )}
             <Button
-              disabled={op.busy || quote.data?.penalty == null}
+              disabled={op.busy || !eligible}
               onClick={async () => {
-                if (await op.send(path + "/" + close.id + "/premature-closure"))
+                const fresh = await quote.refetch();
+                if (
+                  !fresh.isSuccess ||
+                  !offer ||
+                  [
+                    "businessDate",
+                    "payout",
+                    "interest",
+                    "penalty",
+                    "penaltyPoints",
+                    "effectiveAnnualRate",
+                  ].some((k) => fresh.data?.[k] !== offer[k])
+                ) {
+                  notify(
+                    "Quote changed or unavailable. Review the payout again.",
+                  );
+                  return;
+                }
+                const result = await op.send(
+                  path + "/" + close.id + "/premature-closure",
+                );
+                if (result) {
                   ask(undefined);
+                  notify(
+                    "Deposit closed · " +
+                      money(result.amount) +
+                      " · Reference " +
+                      result.transactionId,
+                  );
+                }
               }}
             >
               Confirm closure
