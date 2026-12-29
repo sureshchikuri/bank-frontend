@@ -18,8 +18,9 @@ const schema = z.object({
   receiver: z.string().regex(/^[0-9]{12}$/, "Enter a 12-digit account number"),
   amount: z
     .string()
-    .regex(/^\d+(\.\d{1,2})?$/)
-    .refine((x) => Number(x) > 0, "Amount must be positive"),
+    .regex(/^0*\d{1,17}(?:\.\d{1,2})?$/,
+      "Use up to 17 digits before the decimal and up to 2 after it")
+    .refine((x) => /[1-9]/.test(x), "Amount must be positive"),
   description: z.string().max(140),
 });
 type Payment = z.infer<typeof schema>;
@@ -155,9 +156,9 @@ export function TransferPage() {
           Review transfer
         </Button>
       </form>
-      {review && (
+      {review && payment && (
         <Modal title="Confirm transfer" close={() => set(undefined)}>
-          <h2>{money(review.amount)}</h2>From{" "}
+          <h2>{money(payment.amount)}</h2>From{" "}
           {a.data?.find((x) => x.id === Number(review.source))?.accountNumber}
           <p>To {review.receiver}</p>
           {review.description}
