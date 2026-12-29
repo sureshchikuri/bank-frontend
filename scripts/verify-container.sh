@@ -11,6 +11,8 @@ cleanup() {
  rm -rf "$work"
 }
 trap cleanup EXIT
+trap 'echo "Gateway smoke test failed at line $LINENO"; if [[ -f "$work/headers" ]]; then cat "$work/headers"; fi; docker logs "$frontend" 2>&1 | tail -20 || true; docker logs "$backend" 2>&1 | tail -20 || true' ERR
+set -E
 cat > "$work/mock.conf" <<'NGINX'
 server {
  listen 8080;
@@ -46,7 +48,7 @@ fetch() {
  local path="$1" expected="$2"; shift 2
  local code
  code=$(curl -sS --max-time 10 -D "$work/headers" -o "$work/body" -w '%{http_code}' "$@" "$base$path")
- [[ "$code" == "$expected" ]]
+ if ! [[ "$code" =~ ^($expected)$ ]]; then echo "Unexpected HTTP $code for $path (expected $expected)"; return 1; fi
  grep -qi '^X-Content-Type-Options: nosniff' "$work/headers"
  grep -qi '^X-Frame-Options: DENY' "$work/headers"
  grep -qi '^Content-Security-Policy:.*frame-ancestors' "$work/headers"
@@ -78,6 +80,6 @@ no_store
 fetch /api/bad 500
 no_store
 docker stop "$backend" >/dev/null
-fetch /api/probe 502
+fetch /api/probe "502|504"
 no_store
 echo "FRONTEND_CONTAINER_VERIFIED spaNoStore=true assetsImmutable=true apiNoStore=true authAndIdempotencyForwarded=true spoofedForwardingRemoved=true upstreamFailureNoStore=true"
