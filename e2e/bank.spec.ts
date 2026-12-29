@@ -64,6 +64,10 @@ test("registration, verified customer opening, admin cash and transfer", async (
         saved = undefined;
         await route.fulfill({ status: 204 });
         return;
+      } else if (path === "/transactions/transfer-status") {
+        expect(req.headers()["idempotency-key"]).toBe(saved?.key);
+        await route.fulfill({ status: 404, json: {} });
+        return;
       } else if (path === "/transactions/transfer-by-number") {
         expect(admin).toBe(false);
         expect(accounts[1].balance).toBe(500);
@@ -134,6 +138,8 @@ test("registration, verified customer opening, admin cash and transfer", async (
   await click("Transfer");
   await click("Review saved transfer");
   await p.getByLabel("Re-enter beneficiary account number").fill("300000000001");
+  await expect(p.getByText("Send money")).toBeDisabled();
+  await click("Check transfer status");
   await p.getByLabel(/I checked my statement/).check();
   await click("Send money");
   await expect(p.getByText(/Transfer complete · 654/)).toBeVisible();
