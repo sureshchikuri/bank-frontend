@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import { useAuth, type Session } from "../context/session";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -20,11 +20,48 @@ const schema = z.object({
 });
 type Payment = z.infer<typeof schema>;
 // Keep unresolved transfers across route changes, scoped to the login object.
-const pending = new WeakMap<Session, Map<string, string>>();
+function paymentFor(review: Payment) {
+  return {
+    sourceAccountId: Number(review.source),
+    amount: new Decimal(review.amount).toFixed(2),
+    destinationAccountNumber: review.receiver,
+  };
+}
+type Attempt = { key: string; sending: boolean; uncertain: boolean };
+function createTracker() {
+  const entries = new Map<string, Attempt>();
+  const listeners = new Set<() => void>();
+  return {
+    read: (id: string) => entries.get(id),
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    update(id: string, entry?: Attempt) {
+      if (entry) entries.set(id, entry);
+      else entries.delete(id);
+      listeners.forEach((listener) => listener());
+    },
+  };
+}
+const pending = new WeakMap<Session, ReturnType<typeof createTracker>>();
+
+function trackerFor(user: Session | null) {
+  if (!user) return createTracker();
+  let tracker = pending.get(user);
+  if (!tracker) {
+    tracker = createTracker();
+    pending.set(user, tracker);
+  }
+  return tracker;
+}
 
 export function TransferPage() {
   const { user } = useAuth();
-  const [localKeys] = useState(() => new Map<string, string>());
+  const [local] = useState(createTracker);
+  const tracker = user ? trackerFor(user) : local;
+  const [waiting, setWaiting] = useState(false);
+  const [checked, acknowledge] = useState(false);
   const a = useAccounts(),
     op = useOperation(),
     [review, set] = useState<Payment>(),
@@ -36,21 +73,32 @@ export function TransferPage() {
     formState: { errors },
   } = useForm<Payment>({ resolver: zodResolver(schema) });
   const destination = a.data?.find((x) => x.accountNumber === review?.receiver);
+  const payment = review && paymentFor(review);
+  const identity = JSON.stringify(payment);
+  const attempt = useSyncExternalStore(tracker.subscribe, () => tracker.read(identity));
+  const blocked = waiting || op.busy || attempt?.sending || (attempt?.uncertain && !checked);
+
   async function confirm() {
-    if (!review || op.busy) return;
-    const payment = {
-      sourceAccountId: Number(review.source),
-      amount: new Decimal(review.amount).toFixed(2),
-      destinationAccountNumber: review.receiver,
-    };
-    const keys = user ? pending.get(user) ?? new Map<string, string>() : localKeys;
-    if (user) pending.set(user, keys);
-    const identity = JSON.stringify(payment);
-    const key = keys.get(identity) ?? crypto.randomUUID();
-    keys.set(identity, key);
-    const r = await op.send("/transactions/transfer-by-number", payment, "post", key);
+    if (!payment || blocked || tracker.read(identity) !== attempt) return;
+    const key = attempt?.key ?? crypto.randomUUID();
+    acknowledge(false);
+    tracker.update(identity, { key, sending: true, uncertain: !!attempt?.uncertain });
+    let uncertain = true;
+    const r = await op.send(
+      "/transactions/transfer-by-number", payment, "post", key,
+      (error) => {
+        const status = error instanceof Error ? error.cause : undefined;
+        uncertain = ![400, 401, 403, 404, 422, 423].includes(Number(status));
+      },
+    );
+    if (!r) {
+      tracker.update(identity, {
+        key, sending: false, uncertain: uncertain || !!attempt?.uncertain,
+      });
+      return;
+    }
+    tracker.update(identity);
     if (r) {
-      if (keys.get(identity) === key) keys.delete(identity);
       show(
         String(
           r.referenceNumber ||
@@ -74,6 +122,8 @@ export function TransferPage() {
       <form
         onSubmit={handleSubmit((v) => {
           show("");
+          acknowledge(false);
+          setWaiting(!!tracker.read(JSON.stringify(paymentFor(v)))?.sending);
           set(v);
         })}
       >
@@ -145,7 +195,25 @@ export function TransferPage() {
                   </label>
                 </>
               )}
-              <Button type="submit" disabled={op.busy}>
+              {attempt?.sending ? (
+                <Alert severity="info">Transfer in progress. Please wait.</Alert>
+              ) : waiting ? (
+                <Alert severity="warning">
+                  The earlier request ended. Close this review and check your statement
+                  before starting another transfer.
+                </Alert>
+              ) : attempt?.uncertain && (
+                <Alert severity="warning">
+                  Transfer status unknown. Check your statement before retrying.
+                  If you see a debit or are unsure, contact the bank.
+                  <label>
+                    <input type="checkbox" checked={checked}
+                      onChange={(e) => acknowledge(e.target.checked)} />
+                    I checked my statement and found no debit
+                  </label>
+                </Alert>
+              )}
+              <Button type="submit" disabled={!!blocked}>
                 Send money
               </Button>
             </form>

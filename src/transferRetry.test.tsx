@@ -14,7 +14,7 @@ afterEach(() => {
 
 const customer = { email: "test@example.test", token: "fixture", admin: false };
 
-async function attempt(user: Session, amount: string, receiver = "222222222222") {
+async function review(user: Session, amount: string, receiver = "222222222222") {
   const view = render(
     <QueryClientProvider client={cache}>
       <AuthContext.Provider value={{ user, login: vi.fn(), logout: vi.fn() }}>
@@ -28,9 +28,20 @@ async function attempt(user: Session, amount: string, receiver = "222222222222")
   ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.click(screen.getByText("Review transfer"));
   const button = await screen.findByText("Send money");
+  return { view, button };
+}
+
+async function attempt(user: Session, amount: string, receiver?: string) {
+  const { view, button } = await review(user, amount, receiver);
+  const check = screen.queryByLabelText(/I checked my statement/);
+  if (check) {
+    expect(button.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(check);
+  }
   fireEvent.click(button);
-  await waitFor(() => expect(!button.hasAttribute("disabled") || !!screen.queryByText(/Transfer complete/)).toBe(true));
+  await waitFor(() => expect(!!screen.queryByText(/Transfer status unknown|Transfer complete/) || !button.hasAttribute("disabled")).toBe(true));
   view.unmount();
+  return !!check;
 }
 
 function setup() {
@@ -47,7 +58,7 @@ it("isolates edits and restores the original retry key across navigation", async
   await attempt(user, "25");
   await attempt(user, "26");
   await attempt(user, "25", "333333333333");
-  await attempt(user, "025.00");
+  expect(await attempt(user, "025.00")).toBe(true);
   await attempt({ ...user }, "25");
   const keys = request.mock.calls.map(([r]) => r.headers?.["Idempotency-Key"]);
   expect(keys).toHaveLength(5);
@@ -62,4 +73,28 @@ it("retires the key after a confirmed transfer", async () => {
   await attempt(user, "25");
   await attempt(user, "25");
   expect(request.mock.calls[0][0].headers).not.toEqual(request.mock.calls[1][0].headers);
+});
+
+it("does not demand statement review after a validation rejection", async () => {
+  setup().mockRejectedValue(new Error("invalid", { cause: 400 }));
+  const user = { ...customer };
+  await attempt(user, "25");
+  expect(await attempt(user, "25")).toBe(false);
+});
+
+it("keeps a reopened review locked when the earlier request finishes", async () => {
+  let finish!: () => void;
+  const request = setup().mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ data: { transactionId: 8 } });
+  }));
+  const user = { ...customer };
+  const first = await review(user, "25");
+  fireEvent.click(first.button);
+  first.view.unmount();
+  const second = await review(user, "25");
+  expect(second.button.hasAttribute("disabled")).toBe(true);
+  finish();
+  await screen.findByText(/earlier request ended/);
+  fireEvent.click(second.button);
+  expect(request).toHaveBeenCalledTimes(1);
 });
