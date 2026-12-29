@@ -13,6 +13,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint && npm test && npm run build
-      - run: npx playwright install --with-deps chromium
+      - name: Prepare browser for Playwright
+        timeout-minutes: 5
+        run: |
+          if command -v google-chrome >/dev/null; then
+            echo "CHROMIUM_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps chromium
+          fi
       - run: npm run e2e
       - run: docker build -t bank-frontend:test .

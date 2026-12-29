@@ -2,86 +2,12 @@ import { values, range } from "../types/format";
 import { useState } from "react";
 import { Button } from "@mui/material";
 import { api, extra, get, notify } from "../api/client";
-import { useData, useOperation, useAccounts } from "../hooks/data";
-import { Table, Source, Status } from "../components/Common";
-import type { Row } from "../types";
+import { useAccounts } from "../hooks/data";
+import { Source } from "../components/Common";
+
 import { useAuth } from "../context/session";
-import { Cash, type Statement } from "./Accounts";
-export function AdminPage({ kind }: { kind: string }) {
-  const [manual, set] = useState<Row[]>([]),
-    op = useOperation();
-  const q = useData<Row[]>(extra ? "/admin/" + kind + "/pending" : "");
-  const options: Record<string, string[]> = {
-    customers: ["VERIFIED", "REJECTED"],
-    loans: ["approve", "reject"],
-    accounts: ["FROZEN", "ACTIVE", "CLOSED"],
-    cheques: ["present", "clear", "bounce"],
-  };
-  async function act(id: string | number, choice: string) {
-    const amount = choice === "clear" ? prompt("Cheque amount in INR") : null;
-    if (choice === "clear" && (!amount || !(Number(amount) > 0))) return;
-    if (!confirm(choice + " · " + kind + " #" + id + "?")) return;
-    const path = "/admin/" + kind + "/" + id;
-    const r =
-      kind === "accounts"
-        ? await op.send(path + "/status", { status: choice }, "patch")
-        : kind === "customers"
-          ? await op.send(path + "/kyc", { decision: choice })
-          : await op.send(
-              (kind === "cheques" ? "/cheques/" + id : path) + "/" + choice,
-              amount ? { amount } : {},
-            );
-    if (r) {
-      set([]);
-      notify("Action completed");
-    }
-  }
-  return (
-    <section>
-      {kind === "accounts" && <Cash />}
-      {!extra && (
-        <>
-          <p>
-            Pending lists are unavailable. Verify the record in the bank system
-            before acting by ID.
-          </p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              set([values(e.currentTarget)]);
-            }}
-          >
-            <label>
-              Record ID
-              <input name="id" required pattern="[1-9][0-9]*" />
-            </label>
-            <Button type="submit">Select record</Button>
-          </form>
-        </>
-      )}
-      <Status query={q} />
-      <Table
-        rows={q.data || manual}
-        fields={
-          !extra
-            ? "id"
-            : kind === "customers"
-              ? "id fullName kycStatus"
-              : kind === "loans"
-                ? "id principal tenureMonths emi"
-                : "id status"
-        }
-        action={(r) =>
-          options[kind].map((c) => (
-            <Button disabled={op.busy} key={c} onClick={() => act(r.id, c)}>
-              {c}
-            </Button>
-          ))
-        }
-      />
-    </section>
-  );
-}
+import { type Statement } from "./Accounts";
+export { AdminPage } from "./AdminPage";
 export function ReportsPage() {
   const admin = useAuth().user?.admin,
     a = useAccounts(!admin),
