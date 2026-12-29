@@ -23,6 +23,9 @@ services:
       BANK_MAIL_PORT: ${BANK_MAIL_PORT:-587}
       SPRING_APPLICATION_JSON: '{"bank.fixed-deposit.premature-closure.enabled":true}'
       BANK_REPORTS_ENABLED: "true"
+      BANK_MONITORING_ENABLED: "true"
+      BANK_AUDIT_QUERY_ENABLED: "true"
+      BANK_FRAUD_REVIEW_ENABLED: "true"
       BANK_CARD_QUERY_ENABLED: "true"
       BANK_CARD_LIFECYCLE_ENABLED: "true"
       BANK_LOAN_APPLICATION_ENABLED: "true"

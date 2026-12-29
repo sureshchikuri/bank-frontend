@@ -183,3 +183,12 @@ button.MuiButton-contained {
     padding: 22px;
   }
 }
+
+.monitor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}

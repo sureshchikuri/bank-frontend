@@ -100,3 +100,6 @@ The private backend repository runs the opt-in `integration/transfer.spec.ts` ag
 ### Session expiry during recovery
 
 The browser now ends the session at the earlier of the JWT expiry or fifteen minutes of inactivity. It does not extend a server-issued token on activity. The private real-browser test advances the browser clock while an original committed receipt is unknown, verifies logout, signs in again and retrieves the same server-side receipt; the Spring server clock is unchanged. Server-side JWT validation remains authoritative. No payment or token is persisted in browser storage.
+
+### Transaction monitoring
+Administrators can open Transaction monitoring to review ledger postings, account balance reconciliation, audit history (actor/action filters) and fraud alerts (review-status filter). Data is read-only, paginated, and never represents a complete bank-wide reconciliation. Amounts in the reconciliation tables are exact INR decimal strings. Backend flags: `BANK_MONITORING_ENABLED`, `BANK_AUDIT_QUERY_ENABLED`, `BANK_FRAUD_REVIEW_ENABLED`. The compose development stack opts in; production deployments must explicitly choose the features.
