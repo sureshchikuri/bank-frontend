@@ -56,6 +56,7 @@ test("registration, verified customer opening, admin cash and transfer", async (
         expect(admin).toBe(false);
         expect(accounts[1].balance).toBe(500);
         expect(body.destinationAccountNumber).toBe("300000000001");
+        expect(body.amount).toBe("100.01");
         expect(req.headers()["idempotency-key"]).toBeTruthy();
         transfers++;
         transferKeys.push(req.headers()["idempotency-key"]);
@@ -99,8 +100,9 @@ test("registration, verified customer opening, admin cash and transfer", async (
   await click("Transfer");
   await p.getByLabel("From account").selectOption("1");
   await p.getByLabel("To account number").fill("300000000001");
-  await p.getByLabel("Amount (INR)").fill("100");
+  await p.getByLabel("Amount (INR)").fill("100.01");
   await click("Review transfer");
+  await expect(p.getByRole("heading", { name: "₹100.01" })).toBeVisible();
   const check = p.getByLabel("Re-enter beneficiary account number");
   await check.fill("300000000002");
   await click("Send money");

@@ -15,7 +15,21 @@ export type Profile = {
   pan?: string;
   aadhaar?: string;
 };
-export const money = (n: number | string) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(
-    Number(n),
-  );
+const inr = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+});
+
+export function money(n: number | string) {
+  // Preserve exact rupees and paise even in browsers that coerce strings to doubles.
+  if (typeof n === "string") {
+    const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(n);
+    if (match) {
+      const fraction = (match[2] ?? "").padEnd(2, "0");
+      return inr.formatToParts(BigInt(match[1]))
+        .map((part) => part.type === "fraction" ? fraction : part.value)
+        .join("");
+    }
+  }
+  return inr.format(Number(n));
+}
