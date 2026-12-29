@@ -6,10 +6,10 @@ import { Alert, Button } from "@mui/material";
 import { get, notify } from "../api/client";
 import { useQuery } from "@tanstack/react-query";
 import { useAccounts, useData, useProfile, useOperation } from "../hooks/data";
-import { money, type Row } from "../types";
+import { money } from "../types";
 import { Modal, Status, Table } from "../components/Common";
 import { useAuth } from "../context/session";
-export type Statement = { content: Row[]; totalPages: number };
+import { statementPages, type Statement } from "../statement";
 export function AccountsPage({ dashboard = false }: { dashboard?: boolean }) {
   const a = useAccounts(),
     profile = useProfile(),
@@ -165,6 +165,7 @@ export function AccountDetailsPage() {
     account ? "/accounts/" + account.id + "/statement" : "",
     { ...dates, page, size: 10 },
   );
+  const pages = q.data ? statementPages(q.data, page) : null;
   if (!account)
     return <p>{a.isLoading ? "Loading…" : "Account unavailable"}</p>;
   return (
@@ -201,9 +202,9 @@ export function AccountDetailsPage() {
           <Button disabled={!page} onClick={() => go(page - 1)}>
             Previous
           </Button>
-          {page + 1}
+          {pages === null ? "Page count unavailable" : pages === 0 ? "0 pages" : `Page ${page + 1} of ${pages}`}
           <Button
-            disabled={page + 1 >= q.data.totalPages}
+            disabled={pages === null || page + 1 >= pages}
             onClick={() => go(page + 1)}
           >
             Next
