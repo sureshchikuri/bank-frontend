@@ -46,3 +46,26 @@ it.each(["cancel", "unmount", "finish"])("handles export %s with a delayed respo
   expect(click).toHaveBeenCalledTimes(action === "finish" ? 1 : 0);
   expect(screen.queryByText("Cancel export")).toBeNull();
 });
+
+it.each([2, 3])("checks the final customer page with total %i before download", async (totalPages) => {
+  const create = vi.fn(() => "blob:statement");
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = create;
+    static revokeObjectURL = vi.fn();
+  });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const request = vi.spyOn(api, "get")
+    .mockResolvedValueOnce({ data: { content: [{ id: 7, accountNumber: "123", balance: 100 }], totalPages: 1 } })
+    .mockResolvedValueOnce({ data: { content: [{ amount: 10 }], page: { number: 0, totalPages: 2 } } })
+    .mockResolvedValueOnce({ data: { content: [{ amount: 20 }], page: { number: 1, totalPages } } });
+  render(<QueryClientProvider client={cache}><ReportsPage /></QueryClientProvider>);
+  await screen.findByRole("option", { name: /123/ });
+  fireEvent.change(screen.getByLabelText("From account"), { target: { value: "7" } });
+  fireEvent.change(screen.getByLabelText("Report period"), { target: { value: "2026-12" } });
+  await act(async () => {
+    fireEvent.submit(screen.getByText("Download CSV").closest("form")!);
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request.mock.calls[2][1]?.params).toMatchObject({ page: 1 });
+  expect(create).toHaveBeenCalledTimes(totalPages === 2 ? 1 : 0);
+});
