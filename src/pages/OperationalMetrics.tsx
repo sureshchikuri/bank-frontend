@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -104,7 +104,24 @@ export function OperationsPanel() {
     queryFn: async ({ signal }) => schema.parse(await get<unknown>("/admin/monitoring/operations", undefined, signal)),
     gcTime: 0,
   });
-  const snapshot = query.isSuccess ? query.data : null;
+  // Use the local receipt time to avoid comparing clocks on different servers.
+  const received = query.dataUpdatedAt;
+  const [expiredAt, setExpiredAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (!received) return;
+    const deadline = received + 90_000;
+    const check = () => {
+      if (Date.now() >= deadline) setExpiredAt(received);
+    };
+    const timer = window.setTimeout(() => setExpiredAt(received), Math.max(0, deadline - Date.now()));
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [received]);
+  const expired = query.isSuccess && received === expiredAt;
+  const snapshot = query.isSuccess && !expired ? query.data : null;
   const pool = snapshot?.pool;
   const limits = snapshot?.limits;
   const slow = limits && limits.latencyWarningMs > 0
@@ -117,6 +134,7 @@ export function OperationsPanel() {
       <label><input type="checkbox" checked={automatic} onChange={event => setAutomatic(event.target.checked)} /> Refresh every 30 seconds</label>
       {snapshot && <span>Observed {new Date(snapshot.observedAt).toLocaleString()}</span>}
     </div>
+    {expired && <Alert severity="warning">Metrics expired after 90 seconds without a successful update. Refresh metrics to check current server status.</Alert>}
     {query.isLoading && <p role="status">Loading operational metrics…</p>}
     {query.isError && <Alert severity="error">Operational metrics unavailable. Check the server feature setting or try again.</Alert>}
     {snapshot && <>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { api, cache } from "./api/client";
 import { OperationsPanel } from "./pages/OperationalMetrics";
@@ -152,4 +152,23 @@ it("does not report a shortfall when the minimum is disabled", async () => {
   mount();
   await screen.findByText(/Recent reports across all processes/);
   expect(screen.queryByText(/Configured minimum|Fewer processes/)).toBeNull();
+});
+
+it("hides an expired snapshot on tab return and restores it only after a new response", async () => {
+  const read = vi.spyOn(api,"get").mockResolvedValue({data:{...snapshot,fleet:shared}});
+  mount();
+  await screen.findByText("40.25 ms");
+  const received = cache.getQueryState(["/admin/monitoring/operations"])!.dataUpdatedAt;
+  const clock = vi.spyOn(Date,"now").mockReturnValue(received + 89999);
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  expect(screen.getByText("40.25 ms")).toBeTruthy();
+  clock.mockReturnValue(received + 90000);
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  expect(screen.getByText(/Metrics expired/)).toBeTruthy();
+  expect(screen.queryByText("40.25 ms")).toBeNull();
+  expect(screen.queryByRole("table",{name:"Latest reports by process"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Refresh metrics"}));
+  await screen.findByText("40.25 ms");
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/Metrics expired/)).toBeNull();
 });
