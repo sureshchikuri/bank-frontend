@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Alert, Button } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -5,7 +6,24 @@ import { get } from "../api/client";
 
 const count = z.number().int().nonnegative();
 const duration = z.number().nonnegative().nullable();
+const signalLabels = {
+  TRANSFER_LATENCY: "Slow transfer submissions",
+  LOOKUP_LATENCY: "Slow status lookups",
+  POOL_PRESSURE: "Database pool pressure",
+  POOL_UNAVAILABLE: "Pool metrics unavailable",
+  ACQUISITION_TIMEOUT: "Database connection timeout",
+  QUOTA_STORE_ERROR: "Quota store error",
+  SAMPLE_FAILURE: "Performance sample unavailable",
+};
 const schema = z.object({
+  acquisition: z.object({
+    count, meanMs: duration, recentMaxMs: duration, timeouts: count.nullable(),
+  }).nullish(),
+  watch: z.object({
+    sampledAt: z.string().datetime().nullable(), transitions: count,
+    active: z.array(z.enum(["TRANSFER_LATENCY","LOOKUP_LATENCY","POOL_PRESSURE","POOL_UNAVAILABLE",
+      "ACQUISITION_TIMEOUT","QUOTA_STORE_ERROR","SAMPLE_FAILURE"])),
+  }).nullish(),
   observedAt: z.string(),
   instanceId: z.string().uuid().optional(),
   limits: z.object({
@@ -24,7 +42,10 @@ function ms(value: number | null) {
 }
 
 export function OperationsPanel() {
+  const [automatic, setAutomatic] = useState(false);
   const query = useQuery({
+    refetchInterval: automatic ? 30000 : false,
+    refetchIntervalInBackground: false,
     queryKey: ["/admin/monitoring/operations"],
     queryFn: async ({ signal }) => schema.parse(await get<unknown>("/admin/monitoring/operations", undefined, signal)),
     gcTime: 0,
@@ -39,12 +60,23 @@ export function OperationsPanel() {
     <p>Current server process only. HTTP counts include retries and reset on restart. Refreshes can reach another instance; do not compare counters across different process identifiers. Latencies are request measurements, not confirmed transfer totals.</p>
     <div className="monitor-toolbar">
       <Button disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh metrics</Button>
+      <label><input type="checkbox" checked={automatic} onChange={event => setAutomatic(event.target.checked)} /> Refresh every 30 seconds</label>
       {snapshot && <span>Observed {new Date(snapshot.observedAt).toLocaleString()}</span>}
     </div>
     {query.isLoading && <p role="status">Loading operational metrics…</p>}
     {query.isError && <Alert severity="error">Operational metrics unavailable. Check the server feature setting or try again.</Alert>}
     {snapshot && <>
       <p>Process identifier: <code>{snapshot.instanceId ?? "Not reported by this backend"}</code></p>
+      {snapshot.watch && <>
+        <h2>Performance alerts</h2>
+        {snapshot.watch.sampledAt ? <>
+          <p>Last server sample {new Date(snapshot.watch.sampledAt).toLocaleString()} · {snapshot.watch.transitions} alert state changes since startup</p>
+          {snapshot.watch.active.length === 0
+            ? <p>No active alerts at the last sample.</p>
+            : <Alert severity="warning"><ul>{snapshot.watch.active.map(signal =>
+                <li key={signal}>{signalLabels[signal]}</li>)}</ul></Alert>}
+        </> : <p>Waiting for the first server sample.</p>}
+      </>}
       {snapshot.http.some(row => row.serverErrors > 0) &&
         <Alert severity="warning">Server errors have been observed since process start. Investigate using restricted operational logs.</Alert>}
       {limits && <>
@@ -66,6 +98,10 @@ export function OperationsPanel() {
         </tr>)}</tbody>
       </table></div>
       <h2>Database connection pool</h2>
+      {snapshot.acquisition && <>
+        <h3>Connection acquisition</h3>
+        <p>{snapshot.acquisition.count} acquisitions · Mean wait {ms(snapshot.acquisition.meanMs)} · Recent maximum {ms(snapshot.acquisition.recentMaxMs)} · Timeouts {snapshot.acquisition.timeouts ?? "unavailable"}</p>
+      </>}
       {pool ? <>
         <p>Active connections: {pool.active} of {pool.maximum} configured{pool.maximum > 0 ? ` (${(pool.active / pool.maximum * 100).toFixed(0)}%)` : ""}.</p>
         {(pool.pending > 0 || (pool.maximum > 0 && pool.active * 100 >= pool.maximum * (limits?.poolWarningPercent ?? 100))) &&

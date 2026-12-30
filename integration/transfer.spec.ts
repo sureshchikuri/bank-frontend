@@ -137,6 +137,9 @@ test("real ledger: lost receipt, session expiry, re-login, reload and cancelled 
   await page.getByRole("tab", { name: "Operational metrics" }).click();
   await expect(page.getByText("Transfer submission", {exact:true})).toBeVisible();
   await expect(page.getByRole("heading", {name:"Database connection pool"})).toBeVisible();
+  await expect(page.getByRole("heading", {name:"Performance alerts"})).toBeVisible();
+  await expect(page.getByText(/Last server sample/)).toBeVisible();
+  await expect(page.getByRole("heading", {name:"Connection acquisition"})).toBeVisible();
   await expect(page.getByText(/Quota mode: Disabled/)).toBeVisible();
   await expect(page.getByText(/Process identifier:/)).toContainText(/[a-f0-9-]{36}/);
   await call(request, "GET", "/admin/monitoring/operations", 403, token);

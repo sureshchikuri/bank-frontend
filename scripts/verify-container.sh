@@ -62,7 +62,7 @@ no_store
 cp "$work/body" "$work/index"
 asset=$(grep -oE '/assets/[^" ]+\.js' "$work/index" | head -n 1)
 [[ -n "$asset" ]]
-fetch /accounts/123456789012 200
+fetch '/accounts/123456789012?marker=synthetic-query-628' 200 -H 'Referer: https://example.invalid/synthetic-referer-628' -H 'User-Agent: synthetic-agent-628'
 no_store
 cmp "$work/body" "$work/index"
 fetch "$asset" 200
@@ -82,4 +82,11 @@ no_store
 docker stop "$backend" >/dev/null
 fetch /api/probe "502|504"
 no_store
+docker logs "$frontend" > "$work/gateway.log" 2>&1
+grep -q 'bank_gateway status=200 bytes=' "$work/gateway.log"
+if grep -Eq '123456789012|synthetic-(query|referer|agent)-628|synthetic-only|synthetic-test' "$work/gateway.log"; then
+  echo "Unexpected synthetic request data in gateway logs"
+  exit 1
+fi
+echo "GATEWAY_LOG_VERIFIED aggregateOnly=true"
 echo "FRONTEND_CONTAINER_VERIFIED spaNoStore=true assetsImmutable=true apiNoStore=true authAndIdempotencyForwarded=true spoofedForwardingRemoved=true upstreamFailureNoStore=true"
