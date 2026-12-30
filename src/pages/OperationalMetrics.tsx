@@ -15,14 +15,27 @@ const signalLabels = {
   QUOTA_STORE_ERROR: "Quota store error",
   SAMPLE_FAILURE: "Performance sample unavailable",
 };
+const signals = z.array(z.enum(["TRANSFER_LATENCY","LOOKUP_LATENCY","POOL_PRESSURE","POOL_UNAVAILABLE",
+  "ACQUISITION_TIMEOUT","QUOTA_STORE_ERROR","SAMPLE_FAILURE"])).max(7);
+const fleetSchema = z.object({
+  available: z.boolean(),
+  truncated: z.boolean(),
+  instances: z.array(z.object({
+    instanceId: z.string().uuid(),
+    ageSeconds: count,
+    stale: z.boolean(),
+    transitions: count,
+    active: signals,
+  })).max(50),
+});
 const schema = z.object({
+  fleet: fleetSchema.nullish().catch({ available: false, truncated: false, instances: [] }),
   acquisition: z.object({
     count, meanMs: duration, recentMaxMs: duration, timeouts: count.nullable(),
   }).nullish(),
   watch: z.object({
     sampledAt: z.string().datetime().nullable(), transitions: count,
-    active: z.array(z.enum(["TRANSFER_LATENCY","LOOKUP_LATENCY","POOL_PRESSURE","POOL_UNAVAILABLE",
-      "ACQUISITION_TIMEOUT","QUOTA_STORE_ERROR","SAMPLE_FAILURE"])),
+    active: signals,
   }).nullish(),
   observedAt: z.string(),
   instanceId: z.string().uuid().optional(),
@@ -41,6 +54,39 @@ function ms(value: number | null) {
   return value === null ? "—" : value.toFixed(2) + " ms";
 }
 
+function ServerReports({ fleet, current }: {
+  fleet: z.infer<typeof fleetSchema>;
+  current?: string;
+}) {
+  const { instances } = fleet;
+  const stale = instances.filter(row => row.stale).length;
+  return <section aria-label="Server reports">
+    <h2>Server reports</h2>
+    {!fleet.available ? <Alert severity="warning">Shared reports unavailable. Local metrics are shown below.</Alert> : <>
+      <p>Last report from each process in the past 24 hours. Ages are measured at refresh.
+        A stale report may belong to a stopped or restarted process.</p>
+      {fleet.truncated && <Alert severity="warning">Only the 50 most recent reports are shown.</Alert>}
+      {instances.length === 0 ? <p>Waiting for the first shared report.</p> : <>
+        {stale > 0 && <Alert severity="warning">Stale reports shown: {stale}. Check server availability before relying on these results.</Alert>}
+        {current && !instances.some(row => row.instanceId === current) &&
+          <p>The responding process is absent from this list.</p>}
+        <div className="scroll"><table aria-label="Latest reports by process">
+          <thead><tr>{["Process", "Report age", "Freshness", "Last reported alerts", "State changes"].map(label =>
+            <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <tbody>{instances.map(row => <tr key={row.instanceId}>
+            <th scope="row"><code>{row.instanceId}</code>{row.instanceId === current && <strong> (this server)</strong>}</th>
+            <td>{row.ageSeconds} s</td>
+            <td>{row.stale ? <strong>Stale</strong> : "Recent"}</td>
+            <td>{row.active.length ? row.active.map(signal => signalLabels[signal]).join(", ")
+              : row.stale ? "Current state unknown" : "None reported"}</td>
+            <td>{row.transitions}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </>}
+    </>}
+  </section>;
+}
+
 export function OperationsPanel() {
   const [automatic, setAutomatic] = useState(false);
   const query = useQuery({
@@ -57,7 +103,7 @@ export function OperationsPanel() {
     ? snapshot?.http.filter(row => row.recentMaxMs !== null && row.recentMaxMs >= limits.latencyWarningMs)
     : [];
   return <div role="tabpanel" aria-label="Operational metrics">
-    <p>Current server process only. HTTP counts include retries and reset on restart. Refreshes can reach another instance; do not compare counters across different process identifiers. Latencies are request measurements, not confirmed transfer totals.</p>
+    <p>HTTP, quota and pool metrics describe the responding process. HTTP counts include retries and reset on restart. Refreshes can reach another instance; do not compare counters across different process identifiers. Latencies are request measurements, not confirmed transfer totals.</p>
     <div className="monitor-toolbar">
       <Button disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh metrics</Button>
       <label><input type="checkbox" checked={automatic} onChange={event => setAutomatic(event.target.checked)} /> Refresh every 30 seconds</label>
@@ -66,6 +112,7 @@ export function OperationsPanel() {
     {query.isLoading && <p role="status">Loading operational metrics…</p>}
     {query.isError && <Alert severity="error">Operational metrics unavailable. Check the server feature setting or try again.</Alert>}
     {snapshot && <>
+      {snapshot.fleet && <ServerReports fleet={snapshot.fleet} current={snapshot.instanceId} />}
       <p>Process identifier: <code>{snapshot.instanceId ?? "Not reported by this backend"}</code></p>
       {snapshot.watch && <>
         <h2>Performance alerts</h2>

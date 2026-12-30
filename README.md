@@ -131,3 +131,7 @@ The operations tab shows the API quota mode and this process's rejection and quo
 When the backend watcher is enabled, the administrator operations panel shows active conditions at its last sample and the number of state changes on the responding process. Connection wait and timeout metrics appear when available. Manual refresh is the default. The optional 30-second refresh pauses in the background. Different processes have separate counters and can have different alerts.
 
 The development Nginx gateway logs only status, bytes sent and elapsed time for UI access. API access logging stays off. The container test checks synthetic path, query, referrer, user agent, authorization and idempotency markers against the gateway log. Review separate ingress, error, proxy and observability systems before remote use.
+
+### Shared server reports
+
+With the service's optional shared reporting enabled, the administrator operations panel also shows up to 50 recent process reports from the same database. Age and freshness are evaluated at refresh time. Use the refresh control for a new snapshot. Stale entries can reflect a restart, a stopped process or a reporting failure. The table does not establish how many replicas should be running. The other measurements remain local to the responding server. Older services need no UI configuration.
