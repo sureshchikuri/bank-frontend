@@ -139,3 +139,5 @@ With the service's optional shared reporting enabled, the administrator operatio
 If the backend supplies reporting coverage, the server reports panel compares the recent process count across all rows with the configured minimum, even when only 50 are displayed. A shortfall can indicate missing processes or delayed reporting. Check independent health probes as well. A count of zero for the configured minimum disables the warning.
 
 The operations panel hides its snapshot after 90 seconds without a successful refresh, including on return from a background tab. This local display limit also applies in manual mode. Refresh to load a current snapshot. Expiration alone does not establish a server outage.
+
+When automatic updates are enabled, returning to the tab requests a new snapshot immediately. In manual mode returning to the tab only checks expiry.

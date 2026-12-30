@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import { api, cache } from "./api/client";
 import { OperationsPanel } from "./pages/OperationalMetrics";
-afterEach(() => { cleanup(); cache.clear(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); focusManager.setFocused(undefined); cache.clear(); vi.restoreAllMocks(); });
 const snapshot = {
   observedAt: "2026-01-01T00:00:00Z",
   instanceId: "11111111-1111-4111-8111-111111111111",
@@ -171,4 +171,25 @@ it("hides an expired snapshot on tab return and restores it only after a new res
   await screen.findByText("40.25 ms");
   expect(read).toHaveBeenCalledTimes(2);
   expect(screen.queryByText(/Metrics expired/)).toBeNull();
+});
+
+it("refreshes on tab return only when automatic updates are enabled", async () => {
+  const read = vi.spyOn(api,"get").mockResolvedValueOnce({data:snapshot})
+    .mockResolvedValue({data:{...snapshot, fleet:shared}});
+  mount();
+  await screen.findByText("40.25 ms");
+  async function returnToTab() {
+    await act(async () => { focusManager.setFocused(false); });
+    await act(async () => { focusManager.setFocused(true); });
+  }
+  await returnToTab();
+  expect(read).toHaveBeenCalledTimes(1);
+  const toggle = screen.getByRole("checkbox", {name:"Refresh every 30 seconds"});
+  fireEvent.click(toggle);
+  await returnToTab();
+  await screen.findByRole("table",{name:"Latest reports by process"});
+  expect(read).toHaveBeenCalledTimes(2);
+  fireEvent.click(toggle);
+  await returnToTab();
+  expect(read).toHaveBeenCalledTimes(2);
 });

@@ -100,6 +100,7 @@ export function OperationsPanel() {
   const query = useQuery({
     refetchInterval: automatic ? 30000 : false,
     refetchIntervalInBackground: false,
+    refetchOnWindowFocus: automatic ? "always" : false,
     queryKey: ["/admin/monitoring/operations"],
     queryFn: async ({ signal }) => schema.parse(await get<unknown>("/admin/monitoring/operations", undefined, signal)),
     gcTime: 0,
