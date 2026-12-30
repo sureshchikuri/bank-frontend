@@ -98,3 +98,40 @@ it("distinguishes a pending sample from a healthy sample and defaults to manual 
   fireEvent.click(toggle);
   expect(toggle.checked).toBe(true);
 });
+
+const shared = {
+  available: true, truncated: false,
+  instances: [
+    { instanceId: snapshot.instanceId, ageSeconds: 4, stale: false, transitions: 3, active: ["LOOKUP_LATENCY"] },
+    { instanceId: "22222222-2222-4222-8222-222222222222", ageSeconds: 123, stale: true, transitions: 0, active: [] },
+  ],
+};
+it("distinguishes a stale peer from a fresh report and clears old rows on refresh", async () => {
+  vi.spyOn(api,"get").mockResolvedValueOnce({data:{...snapshot,fleet:{...shared,truncated:true}}})
+    .mockResolvedValueOnce({data:{...snapshot,fleet:{...shared,instances:[]}}});
+  mount();
+  await screen.findByRole("table", {name:"Latest reports by process"});
+  expect(screen.getByText("(this server)")).toBeTruthy();
+  expect(screen.getByText("Slow status lookups")).toBeTruthy();
+  expect(screen.getByText("Current state unknown")).toBeTruthy();
+  expect(screen.getByText("123 s")).toBeTruthy();
+  expect(screen.getByText(/Only the 50 most recent/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Refresh metrics"}));
+  await screen.findByText("Waiting for the first shared report.");
+  expect(screen.queryByText("Stale")).toBeNull();
+  expect(screen.queryByText("Slow status lookups")).toBeNull();
+});
+it("preserves local data and hides unrecognized shared signals", async () => {
+  vi.spyOn(api,"get").mockResolvedValue({data:{...snapshot,fleet:{...shared,
+    instances:[{...shared.instances[0],active:["unexpected-marker"]}]}}});
+  mount();
+  await screen.findByText(/Shared reports unavailable/);
+  expect(screen.getByText("40.25 ms")).toBeTruthy();
+  expect(screen.queryByText(/unexpected-marker/)).toBeNull();
+});
+it("keeps shared reports optional for older services", async () => {
+  vi.spyOn(api,"get").mockResolvedValue({data:snapshot});
+  mount();
+  await screen.findByText("40.25 ms");
+  expect(screen.queryByRole("heading",{name:"Server reports"})).toBeNull();
+});

@@ -139,6 +139,9 @@ test("real ledger: lost receipt, session expiry, re-login, reload and cancelled 
   await expect(page.getByRole("heading", {name:"Database connection pool"})).toBeVisible();
   await expect(page.getByRole("heading", {name:"Performance alerts"})).toBeVisible();
   await expect(page.getByText(/Last server sample/)).toBeVisible();
+  const reports = page.getByRole("table", {name:"Latest reports by process"});
+  await expect(reports.getByText("(this server)", {exact:true})).toBeVisible();
+  await expect(reports.getByText("Recent", {exact:true})).toBeVisible();
   await expect(page.getByRole("heading", {name:"Connection acquisition"})).toBeVisible();
   await expect(page.getByText(/Quota mode: Disabled/)).toBeVisible();
   await expect(page.getByText(/Process identifier:/)).toContainText(/[a-f0-9-]{36}/);
