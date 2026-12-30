@@ -63,18 +63,21 @@ function ServerReports({ fleet, current }: {
   const stale = instances.filter(row => row.stale).length;
   return <section aria-label="Server reports">
     <h2>Server reports</h2>
-    {!fleet.available ? <Alert severity="warning">Shared reports unavailable. Local metrics are shown below.</Alert> : <>
+    {!fleet.available ? <Alert severity="warning">Shared reports unavailable. Reporting coverage is unknown. Local metrics are shown below.</Alert> : <>
       <p>Last report from each process in the past 24 hours. Ages are measured at refresh.
         A stale report may belong to a stopped or restarted process.</p>
       {coverage && <>
         <p>Recent reports across all processes: <strong>{coverage.recent}</strong>
           {coverage.minimum > 0 && <> · Configured minimum: <strong>{coverage.minimum}</strong></>}</p>
-        {coverage.recent < coverage.minimum && <Alert severity="error">
+        {coverage.minimum > 0 && coverage.recent === 0 && <Alert severity="error">
+          No recent server reports. Check independent health probes and database connectivity before assuming an outage.
+        </Alert>}
+        {coverage.recent > 0 && coverage.recent < coverage.minimum && <Alert severity="warning">
           Fewer processes are reporting than expected. Check the deployment and the reporting configuration.
         </Alert>}
       </>}
       {fleet.truncated && <Alert severity="warning">Only the 50 most recent reports are shown.</Alert>}
-      {instances.length === 0 ? <p>Waiting for the first shared report.</p> : <>
+      {instances.length === 0 ? <p>No shared reports in the past 24 hours.</p> : <>
         {stale > 0 && <Alert severity="warning">Stale reports shown: {stale}. Check server availability before relying on these results.</Alert>}
         {current && !instances.some(row => row.instanceId === current) &&
           <p>The responding process is absent from this list.</p>}
