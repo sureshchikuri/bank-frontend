@@ -117,7 +117,7 @@ it("distinguishes a stale peer from a fresh report and clears old rows on refres
   expect(screen.getByText("123 s")).toBeTruthy();
   expect(screen.getByText(/Only the 50 most recent/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"Refresh metrics"}));
-  await screen.findByText("Waiting for the first shared report.");
+  await screen.findByText("No shared reports in the past 24 hours.");
   expect(screen.queryByText("Stale")).toBeNull();
   expect(screen.queryByText("Slow status lookups")).toBeNull();
 });
@@ -141,17 +141,17 @@ it("warns on a missing reporter and removes the warning when reporting recovers"
     .mockResolvedValueOnce({data:{...snapshot,fleet:{...shared,instances:[],coverage:{recent:0,minimum:2}}}})
     .mockResolvedValueOnce({data:{...snapshot,fleet:{...shared,truncated:true,coverage:{recent:51,minimum:51}}}});
   mount();
-  await screen.findByText(/Fewer processes are reporting/);
+  await screen.findByText(/No recent server reports/);
   fireEvent.click(screen.getByRole("button",{name:"Refresh metrics"}));
   await screen.findByText(/Only the 50 most recent/);
-  expect(screen.queryByText(/Fewer processes are reporting/)).toBeNull();
+  expect(screen.queryByText(/No recent server reports|Fewer processes are reporting/)).toBeNull();
   expect(screen.getAllByText("51")).toHaveLength(2);
 });
 it("does not report a shortfall when the minimum is disabled", async () => {
   vi.spyOn(api,"get").mockResolvedValue({data:{...snapshot,fleet:{...shared,instances:[],coverage:{recent:0,minimum:0}}}});
   mount();
   await screen.findByText(/Recent reports across all processes/);
-  expect(screen.queryByText(/Configured minimum|Fewer processes/)).toBeNull();
+  expect(screen.queryByText(/Configured minimum|Fewer processes|No recent server reports/)).toBeNull();
 });
 
 it("hides an expired snapshot on tab return and restores it only after a new response", async () => {
@@ -192,4 +192,17 @@ it("refreshes on tab return only when automatic updates are enabled", async () =
   fireEvent.click(toggle);
   await returnToTab();
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("distinguishes low coverage from an unreadable report store", async () => {
+  vi.spyOn(api,"get")
+    .mockResolvedValueOnce({data:{...snapshot,fleet:{...shared,coverage:{recent:1,minimum:2}}}})
+    .mockResolvedValueOnce({data:{...snapshot,fleet:{available:false,truncated:false,instances:[],coverage:null}}});
+  mount();
+  await screen.findByText(/Fewer processes are reporting/);
+  expect(screen.queryByText(/No recent server reports/)).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Refresh metrics"}));
+  await screen.findByText(/Reporting coverage is unknown/);
+  expect(screen.queryByText(/Fewer processes|No recent server reports/)).toBeNull();
+  expect(screen.getByText("40.25 ms")).toBeTruthy();
 });
