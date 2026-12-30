@@ -135,3 +135,5 @@ The development Nginx gateway logs only status, bytes sent and elapsed time for 
 ### Shared server reports
 
 With the service's optional shared reporting enabled, the administrator operations panel also shows up to 50 recent process reports from the same database. Age and freshness are evaluated at refresh time. Use the refresh control for a new snapshot. Stale entries can reflect a restart, a stopped process or a reporting failure. The table does not establish how many replicas should be running. The other measurements remain local to the responding server. Older services need no UI configuration.
+
+If the backend supplies reporting coverage, the server reports panel compares the recent process count across all rows with the configured minimum, even when only 50 are displayed. A shortfall can indicate missing processes or delayed reporting. Check independent health probes as well. A count of zero for the configured minimum disables the warning.

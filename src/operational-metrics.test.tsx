@@ -135,3 +135,21 @@ it("keeps shared reports optional for older services", async () => {
   await screen.findByText("40.25 ms");
   expect(screen.queryByRole("heading",{name:"Server reports"})).toBeNull();
 });
+
+it("warns on a missing reporter and removes the warning when reporting recovers", async () => {
+  vi.spyOn(api,"get")
+    .mockResolvedValueOnce({data:{...snapshot,fleet:{...shared,instances:[],coverage:{recent:0,minimum:2}}}})
+    .mockResolvedValueOnce({data:{...snapshot,fleet:{...shared,truncated:true,coverage:{recent:51,minimum:51}}}});
+  mount();
+  await screen.findByText(/Fewer processes are reporting/);
+  fireEvent.click(screen.getByRole("button",{name:"Refresh metrics"}));
+  await screen.findByText(/Only the 50 most recent/);
+  expect(screen.queryByText(/Fewer processes are reporting/)).toBeNull();
+  expect(screen.getAllByText("51")).toHaveLength(2);
+});
+it("does not report a shortfall when the minimum is disabled", async () => {
+  vi.spyOn(api,"get").mockResolvedValue({data:{...snapshot,fleet:{...shared,instances:[],coverage:{recent:0,minimum:0}}}});
+  mount();
+  await screen.findByText(/Recent reports across all processes/);
+  expect(screen.queryByText(/Configured minimum|Fewer processes/)).toBeNull();
+});

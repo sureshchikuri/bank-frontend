@@ -18,6 +18,7 @@ const signalLabels = {
 const signals = z.array(z.enum(["TRANSFER_LATENCY","LOOKUP_LATENCY","POOL_PRESSURE","POOL_UNAVAILABLE",
   "ACQUISITION_TIMEOUT","QUOTA_STORE_ERROR","SAMPLE_FAILURE"])).max(7);
 const fleetSchema = z.object({
+  coverage: z.object({ recent: count, minimum: count }).nullish(),
   available: z.boolean(),
   truncated: z.boolean(),
   instances: z.array(z.object({
@@ -58,13 +59,20 @@ function ServerReports({ fleet, current }: {
   fleet: z.infer<typeof fleetSchema>;
   current?: string;
 }) {
-  const { instances } = fleet;
+  const { instances, coverage } = fleet;
   const stale = instances.filter(row => row.stale).length;
   return <section aria-label="Server reports">
     <h2>Server reports</h2>
     {!fleet.available ? <Alert severity="warning">Shared reports unavailable. Local metrics are shown below.</Alert> : <>
       <p>Last report from each process in the past 24 hours. Ages are measured at refresh.
         A stale report may belong to a stopped or restarted process.</p>
+      {coverage && <>
+        <p>Recent reports across all processes: <strong>{coverage.recent}</strong>
+          {coverage.minimum > 0 && <> · Configured minimum: <strong>{coverage.minimum}</strong></>}</p>
+        {coverage.recent < coverage.minimum && <Alert severity="error">
+          Fewer processes are reporting than expected. Check the deployment and the reporting configuration.
+        </Alert>}
+      </>}
       {fleet.truncated && <Alert severity="warning">Only the 50 most recent reports are shown.</Alert>}
       {instances.length === 0 ? <p>Waiting for the first shared report.</p> : <>
         {stale > 0 && <Alert severity="warning">Stale reports shown: {stale}. Check server availability before relying on these results.</Alert>}
