@@ -7,6 +7,7 @@ import { OperationsPanel } from "./pages/OperationalMetrics";
 afterEach(() => { cleanup(); cache.clear(); vi.restoreAllMocks(); });
 const snapshot = {
   observedAt: "2026-01-01T00:00:00Z",
+  instanceId: "11111111-1111-4111-8111-111111111111",
   http: [{operation:"Transfer submission",requests:12,clientErrors:2,serverErrors:1,meanMs:40.25,recentMaxMs:80}],
   pool: {active:8,idle:0,pending:3,total:8,maximum:8},
 };
@@ -32,4 +33,23 @@ it("labels unavailable pool data and handles zero traffic", async () => {
   await screen.findByText("Connection pool metrics are not available.");
   expect(screen.queryByText(/pool pressure detected/)).toBeNull();
   expect(screen.getAllByText("—")).toHaveLength(2);
+});
+
+it("labels process-local snapshots and replaces the process identifier on refresh", async () => {
+  const other = "22222222-2222-4222-8222-222222222222";
+  vi.spyOn(api,"get").mockResolvedValueOnce({data:snapshot})
+    .mockResolvedValueOnce({data:{...snapshot,instanceId:other,http:[{...snapshot.http[0],requests:0,clientErrors:0,serverErrors:0,meanMs:null,recentMaxMs:null}],pool:{...snapshot.pool,active:2,pending:0}}});
+  mount();
+  await screen.findByText(snapshot.instanceId);
+  expect(screen.getByText("Active connections: 8 of 8 configured (100%).")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Refresh metrics"}));
+  await screen.findByText(other);
+  expect(screen.queryByText(snapshot.instanceId)).toBeNull();
+  expect(screen.getByText("Active connections: 2 of 8 configured (25%).")).toBeTruthy();
+  expect(screen.queryByText(/pool pressure detected/)).toBeNull();
+});
+it("supports older backends without an instance identifier", async () => {
+  vi.spyOn(api,"get").mockResolvedValue({data:{...snapshot,instanceId:undefined}});
+  mount();
+  await screen.findByText("Not reported by this backend");
 });
