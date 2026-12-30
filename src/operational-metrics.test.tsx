@@ -53,3 +53,23 @@ it("supports older backends without an instance identifier", async () => {
   mount();
   await screen.findByText("Not reported by this backend");
 });
+
+it("shows shared quota failures and configured latency and pool thresholds", async () => {
+  vi.spyOn(api,"get").mockResolvedValue({data:{...snapshot,
+    limits:{mode:"mysql",rejected:6,storeErrors:1,latencyWarningMs:80,poolWarningPercent:75},
+    pool:{...snapshot.pool,active:6,idle:2,pending:0}}});
+  mount();
+  await screen.findByText(/Shared MySQL/);
+  expect(screen.getByText(/Requests limited on this process: 6/)).toBeTruthy();
+  expect(screen.getByText(/quota store has failed/)).toBeTruthy();
+  expect(screen.getByText(/latency threshold of 80 ms/)).toBeTruthy();
+  expect(screen.getByText(/pool pressure detected/)).toBeTruthy();
+});
+it("does not warn on disabled latency thresholds or below-threshold occupancy", async () => {
+  vi.spyOn(api,"get").mockResolvedValue({data:{...snapshot,
+    limits:{mode:"local",rejected:1,storeErrors:0,latencyWarningMs:0,poolWarningPercent:90},
+    pool:{...snapshot.pool,active:7,idle:1,pending:0}}});
+  mount();
+  await screen.findByText(/Quota mode: Local/);
+  expect(screen.queryByText(/latency threshold|pool pressure detected|quota store has failed/)).toBeNull();
+});
