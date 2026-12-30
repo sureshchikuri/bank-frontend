@@ -7,6 +7,7 @@ const count = z.number().int().nonnegative();
 const duration = z.number().nonnegative().nullable();
 const schema = z.object({
   observedAt: z.string(),
+  instanceId: z.string().uuid().optional(),
   http: z.array(z.object({
     operation: z.string(), requests: count, clientErrors: count, serverErrors: count,
     meanMs: duration, recentMaxMs: duration,
@@ -26,7 +27,7 @@ export function OperationsPanel() {
   const snapshot = query.isSuccess ? query.data : null;
   const pool = snapshot?.pool;
   return <div role="tabpanel" aria-label="Operational metrics">
-    <p>Current server process only. HTTP counts include retries and reset on restart. Latencies are request measurements, not confirmed transfer totals.</p>
+    <p>Current server process only. HTTP counts include retries and reset on restart. Refreshes can reach another instance; do not compare counters across different process identifiers. Latencies are request measurements, not confirmed transfer totals.</p>
     <div className="monitor-toolbar">
       <Button disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh metrics</Button>
       {snapshot && <span>Observed {new Date(snapshot.observedAt).toLocaleString()}</span>}
@@ -34,6 +35,7 @@ export function OperationsPanel() {
     {query.isLoading && <p role="status">Loading operational metrics…</p>}
     {query.isError && <Alert severity="error">Operational metrics unavailable. Check the server feature setting or try again.</Alert>}
     {snapshot && <>
+      <p>Process identifier: <code>{snapshot.instanceId ?? "Not reported by this backend"}</code></p>
       {snapshot.http.some(row => row.serverErrors > 0) &&
         <Alert severity="warning">Server errors have been observed since process start. Investigate using restricted operational logs.</Alert>}
       <h2>HTTP request health</h2>
@@ -47,6 +49,7 @@ export function OperationsPanel() {
       </table></div>
       <h2>Database connection pool</h2>
       {pool ? <>
+        <p>Active connections: {pool.active} of {pool.maximum} configured{pool.maximum > 0 ? ` (${(pool.active / pool.maximum * 100).toFixed(0)}%)` : ""}.</p>
         {(pool.pending > 0 || (pool.maximum > 0 && pool.active >= pool.maximum)) &&
           <Alert severity="warning">Database connection pool pressure detected. Check active and waiting connections.</Alert>}
         <div className="scroll"><table>

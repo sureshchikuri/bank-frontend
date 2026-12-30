@@ -137,6 +137,7 @@ test("real ledger: lost receipt, session expiry, re-login, reload and cancelled 
   await page.getByRole("tab", { name: "Operational metrics" }).click();
   await expect(page.getByText("Transfer submission", {exact:true})).toBeVisible();
   await expect(page.getByRole("heading", {name:"Database connection pool"})).toBeVisible();
+  await expect(page.getByText(/Process identifier:/)).toContainText(/[a-f0-9-]{36}/);
   await call(request, "GET", "/admin/monitoring/operations", 403, token);
   await page.getByRole("tab", {name:"Reconciliation runs"}).click();
   await page.getByRole("button", {name:"Start new run"}).click();
