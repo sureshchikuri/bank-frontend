@@ -149,6 +149,16 @@ test("real ledger: lost receipt, session expiry, re-login, reload and cancelled 
   await expect(page.getByRole("heading", {name:"Connection acquisition"})).toBeVisible();
   await expect(page.getByText(/Quota mode: Disabled/)).toBeVisible();
   await expect(page.getByText(/Process identifier:/)).toContainText(/[a-f0-9-]{36}/);
+  await page.route("**/api/admin/monitoring/operations", route =>
+    route.fulfill({status:503, body:"{}"}), {times:1});
+  const refreshMetrics = page.getByRole("button", {name:"Refresh metrics"});
+  await refreshMetrics.click();
+  const guidance = page.getByRole("region", {name:"Monitoring recovery"});
+  await expect(guidance).toContainText("Last successful refresh");
+  await expect(reports).toHaveCount(0);
+  await refreshMetrics.click();
+  await expect(reports).toBeVisible();
+  await expect(guidance).toHaveCount(0);
   await call(request, "GET", "/admin/monitoring/operations", 403, token);
   await page.getByRole("tab", {name:"Reconciliation runs"}).click();
   await page.getByRole("button", {name:"Start new run"}).click();

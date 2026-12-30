@@ -157,7 +157,17 @@ export function OperationsPanel() {
     </div>
     {expired && <Alert severity="warning">Metrics expired after 90 seconds without a successful update. Refresh metrics to check current server status.</Alert>}
     {query.isLoading && <p role="status">Loading operational metrics…</p>}
-    {query.isError && <Alert severity="error">Operational metrics unavailable. Check the server feature setting or try again.</Alert>}
+    {query.isError && <Alert severity="error">
+      Operational metrics unavailable. Check the server feature setting or try again.
+    </Alert>}
+    {(query.isError || expired) && <section aria-label="Monitoring recovery">
+      {received > 0 && <p>Last successful refresh: <time dateTime={new Date(received).toISOString()}>
+        {new Date(received).toLocaleString()}
+      </time></p>}
+      <p>Current server status is unknown. Check the independent reporting probe and service readiness.
+        If a notification is missing, verify receiver availability and delivery attempts in Alertmanager.</p>
+      <p>{automatic ? "Automatic refresh is enabled while this tab is visible." : "Use Refresh metrics to try again."}</p>
+    </section>}
     {snapshot && <>
       {snapshot.fleet && <ServerReports fleet={snapshot.fleet} current={snapshot.instanceId} />}
       <p>Process identifier: <code>{snapshot.instanceId ?? "Not reported by this backend"}</code></p>
