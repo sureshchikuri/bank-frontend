@@ -8,6 +8,11 @@ const duration = z.number().nonnegative().nullable();
 const schema = z.object({
   observedAt: z.string(),
   instanceId: z.string().uuid().optional(),
+  limits: z.object({
+    mode: z.enum(["disabled", "local", "mysql"]),
+    rejected: count, storeErrors: count,
+    latencyWarningMs: count, poolWarningPercent: count.min(1).max(100),
+  }).optional(),
   http: z.array(z.object({
     operation: z.string(), requests: count, clientErrors: count, serverErrors: count,
     meanMs: duration, recentMaxMs: duration,
@@ -26,6 +31,10 @@ export function OperationsPanel() {
   });
   const snapshot = query.isSuccess ? query.data : null;
   const pool = snapshot?.pool;
+  const limits = snapshot?.limits;
+  const slow = limits && limits.latencyWarningMs > 0
+    ? snapshot?.http.filter(row => row.recentMaxMs !== null && row.recentMaxMs >= limits.latencyWarningMs)
+    : [];
   return <div role="tabpanel" aria-label="Operational metrics">
     <p>Current server process only. HTTP counts include retries and reset on restart. Refreshes can reach another instance; do not compare counters across different process identifiers. Latencies are request measurements, not confirmed transfer totals.</p>
     <div className="monitor-toolbar">
@@ -38,6 +47,15 @@ export function OperationsPanel() {
       <p>Process identifier: <code>{snapshot.instanceId ?? "Not reported by this backend"}</code></p>
       {snapshot.http.some(row => row.serverErrors > 0) &&
         <Alert severity="warning">Server errors have been observed since process start. Investigate using restricted operational logs.</Alert>}
+      {limits && <>
+        <h2>API rate limiting</h2>
+        <p>Quota mode: {({disabled:"Disabled",local:"Local",mysql:"Shared MySQL"})[limits.mode]}.
+          {" "}Requests limited on this process: {limits.rejected}. Store errors: {limits.storeErrors}.</p>
+        {limits.storeErrors > 0 && <Alert severity="error">The quota store has failed since startup. Affected requests were blocked.</Alert>}
+        {slow?.map(row => <Alert key={row.operation} severity="warning">
+          {row.operation} reached the recent maximum latency threshold of {limits.latencyWarningMs} ms.
+        </Alert>)}
+      </>}
       <h2>HTTP request health</h2>
       <div className="scroll"><table>
         <thead><tr>{["Operation","Requests","4xx responses","5xx responses","Mean latency","Recent max latency"].map(label =>
@@ -50,7 +68,7 @@ export function OperationsPanel() {
       <h2>Database connection pool</h2>
       {pool ? <>
         <p>Active connections: {pool.active} of {pool.maximum} configured{pool.maximum > 0 ? ` (${(pool.active / pool.maximum * 100).toFixed(0)}%)` : ""}.</p>
-        {(pool.pending > 0 || (pool.maximum > 0 && pool.active >= pool.maximum)) &&
+        {(pool.pending > 0 || (pool.maximum > 0 && pool.active * 100 >= pool.maximum * (limits?.poolWarningPercent ?? 100))) &&
           <Alert severity="warning">Database connection pool pressure detected. Check active and waiting connections.</Alert>}
         <div className="scroll"><table>
           <thead><tr>{["Active","Idle","Waiting","Total","Maximum"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>

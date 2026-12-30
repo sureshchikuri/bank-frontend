@@ -25,6 +25,13 @@ api.interceptors.response.use(
     if (axios.isCancel(e)) return Promise.reject(e);
     const code = e.response?.status,
       path = e.config?.url || "";
+    if (code === 429) {
+      const retry = String(e.response.headers?.["retry-after"] ?? "");
+      const wait = /^[1-9]\d{0,3}$/.test(retry) ? "Wait " + retry + " seconds." : "Please wait.";
+      notify("Too many requests. " + wait + (path.startsWith("/transactions/")
+        ? " Check transfer status before sending again." : ""));
+      return Promise.reject(new Error("Request limited", { cause: code }));
+    }
     if (
       code === 401 &&
       !path.startsWith("/auth/") &&
