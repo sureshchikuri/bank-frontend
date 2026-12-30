@@ -140,6 +140,8 @@ test("real ledger: lost receipt, session expiry, re-login, reload and cancelled 
   await expect(page.getByRole("heading", {name:"Performance alerts"})).toBeVisible();
   await expect(page.getByText(/Last server sample/)).toBeVisible();
   await expect(page.getByText(/Fewer processes are reporting/)).toBeVisible();
+  await page.getByText("Investigate reporting issues").click();
+  await expect(page.getByText("BankReportingLow", {exact:true})).toBeVisible();
   await expect(page.getByText(/No recent server reports|Reporting coverage is unknown/)).toHaveCount(0);
   const reports = page.getByRole("table", {name:"Latest reports by process"});
   await expect(reports.getByText("(this server)", {exact:true})).toBeVisible();

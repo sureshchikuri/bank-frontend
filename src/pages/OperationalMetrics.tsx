@@ -61,8 +61,25 @@ function ServerReports({ fleet, current }: {
 }) {
   const { instances, coverage } = fleet;
   const stale = instances.filter(row => row.stale).length;
+  const relatedRule = !fleet.available ? "BankReportingUnknown"
+    : coverage && coverage.recent < coverage.minimum
+      ? coverage.recent === 0 ? "BankReportingNone" : "BankReportingLow"
+      : null;
   return <section aria-label="Server reports">
     <h2>Server reports</h2>
+    {relatedRule && <details>
+      <summary>Investigate reporting issues</summary>
+      <p>Related Prometheus rule: <code>{relatedRule}</code>. This dashboard reads the banking API.
+        Check Prometheus for firing alerts and Alertmanager for routing and delivery failures.</p>
+      <ol>
+        {relatedRule === "BankReportingUnknown" ?
+          <li>Check the database read and compare it with the independent timer and exporter status.</li>
+          : relatedRule === "BankReportingNone" ?
+            <li>Check readiness on each server and verify that report writes can reach the shared database.</li>
+            : <li>Compare the deployment replica count and recent restarts with the reporting minimum.</li>}
+        <li>Refresh the reports and confirm that the independent probe has a fresh success before closing the incident.</li>
+      </ol>
+    </details>}
     {!fleet.available ? <Alert severity="warning">Shared reports unavailable. Reporting coverage is unknown. Local metrics are shown below.</Alert> : <>
       <p>Last report from each process in the past 24 hours. Ages are measured at refresh.
         A stale report may belong to a stopped or restarted process.</p>

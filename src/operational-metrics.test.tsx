@@ -206,3 +206,22 @@ it("distinguishes low coverage from an unreadable report store", async () => {
   expect(screen.queryByText(/Fewer processes|No recent server reports/)).toBeNull();
   expect(screen.getByText("40.25 ms")).toBeTruthy();
 });
+
+it("updates the related rule and clears guidance when coverage recovers", async () => {
+  const read = vi.spyOn(api,"get");
+  for (const recent of [1,0,null,2]) {
+    read.mockResolvedValueOnce({data:{...snapshot,fleet:{...shared,available:recent !== null,
+      coverage:recent === null ? null : {recent,minimum:2}}}});
+  }
+  mount();
+  const refresh = () => fireEvent.click(screen.getByRole("button",{name:"Refresh metrics"}));
+  fireEvent.click(await screen.findByText("Investigate reporting issues"));
+  await screen.findByText("BankReportingLow");
+  refresh();
+  await screen.findByText("BankReportingNone");
+  refresh();
+  await screen.findByText("BankReportingUnknown");
+  refresh();
+  await waitFor(() => expect(screen.queryByText("Investigate reporting issues")).toBeNull());
+  expect(screen.getByText("40.25 ms")).toBeTruthy();
+});
