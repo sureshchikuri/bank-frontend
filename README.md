@@ -125,3 +125,9 @@ Operational metrics display a random, process-lifetime identifier supplied by th
 ### Rate limiting and performance warnings
 
 The operations tab shows the API quota mode and this process's rejection and quota-store failure counters when supplied by the server. Pool occupancy warnings follow the configured percentage, and latency warnings compare each operation's recent maximum against its configured threshold. Refresh the snapshot manually. Older backends retain the existing pool-pressure display. On HTTP 429, the UI shows a bounded Retry-After delay in seconds if available. Payments are never automatically resubmitted. Check the original transfer status before retrying.
+
+### Performance alerts and gateway privacy
+
+When the backend watcher is enabled, the administrator operations panel shows active conditions at its last sample and the number of state changes on the responding process. Connection wait and timeout metrics appear when available. Manual refresh is the default. The optional 30-second refresh pauses in the background. Different processes have separate counters and can have different alerts.
+
+The development Nginx gateway logs only status, bytes sent and elapsed time for UI access. API access logging stays off. The container test checks synthetic path, query, referrer, user agent, authorization and idempotency markers against the gateway log. Review separate ingress, error, proxy and observability systems before remote use.

@@ -73,3 +73,28 @@ it("does not warn on disabled latency thresholds or below-threshold occupancy", 
   await screen.findByText(/Quota mode: Local/);
   expect(screen.queryByText(/latency threshold|pool pressure detected|quota store has failed/)).toBeNull();
 });
+
+it("displays only the current process's sampled alerts and connection waits", async () => {
+  const watch = {sampledAt:snapshot.observedAt, transitions:2, active:["ACQUISITION_TIMEOUT","TRANSFER_LATENCY"]};
+  vi.spyOn(api,"get").mockResolvedValueOnce({data:{...snapshot, watch,
+    acquisition:{count:90,meanMs:1.1,recentMaxMs:87,timeouts:2}}})
+    .mockResolvedValueOnce({data:{...snapshot,watch:{...watch,active:[],transitions:4},acquisition:null}});
+  mount();
+  await screen.findByText("Database connection timeout");
+  expect(screen.getByText("Slow transfer submissions")).toBeTruthy();
+  expect(screen.getByText(/Mean wait 1.10 ms.*Timeouts 2/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Refresh metrics"}));
+  await screen.findByText("No active alerts at the last sample.");
+  expect(screen.queryByText("Database connection timeout")).toBeNull();
+  expect(screen.queryByText("Connection acquisition")).toBeNull();
+});
+it("distinguishes a pending sample from a healthy sample and defaults to manual refresh", async () => {
+  vi.spyOn(api,"get").mockResolvedValue({data:{...snapshot,watch:{sampledAt:null,transitions:0,active:[]}}});
+  mount();
+  await screen.findByText("Waiting for the first server sample.");
+  expect(screen.queryByText(/No active alerts/)).toBeNull();
+  const toggle=screen.getByRole("checkbox",{name:"Refresh every 30 seconds"}) as HTMLInputElement;
+  expect(toggle.checked).toBe(false);
+  fireEvent.click(toggle);
+  expect(toggle.checked).toBe(true);
+});
