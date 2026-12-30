@@ -225,3 +225,22 @@ it("updates the related rule and clears guidance when coverage recovers", async 
   await waitFor(() => expect(screen.queryByText("Investigate reporting issues")).toBeNull());
   expect(screen.getByText("40.25 ms")).toBeTruthy();
 });
+
+it("shows only the last successful refresh time during a failed update and recovers", async () => {
+  vi.spyOn(api,"get").mockResolvedValueOnce({data:{...snapshot,fleet:shared}})
+    .mockRejectedValueOnce(new Error("synthetic-private-marker"))
+    .mockResolvedValueOnce({data:snapshot});
+  mount();
+  await screen.findByRole("table",{name:"Latest reports by process"});
+  const last = cache.getQueryState(["/admin/monitoring/operations"])!.dataUpdatedAt;
+  const refresh = () => fireEvent.click(screen.getByRole("button",{name:"Refresh metrics"}));
+  refresh();
+  const guidance = await screen.findByRole("region",{name:"Monitoring recovery"});
+  expect(guidance.querySelector("time")?.dateTime).toBe(new Date(last).toISOString());
+  expect(screen.queryByText("40.25 ms")).toBeNull();
+  expect(screen.queryByText(/synthetic-private-marker/)).toBeNull();
+  expect(screen.queryByRole("table",{name:"Latest reports by process"})).toBeNull();
+  refresh();
+  await screen.findByText("40.25 ms");
+  expect(screen.queryByRole("region",{name:"Monitoring recovery"})).toBeNull();
+});

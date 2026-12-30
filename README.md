@@ -145,3 +145,5 @@ When automatic updates are enabled, returning to the tab requests a new snapshot
 The admin panel distinguishes partial coverage, zero recent reports and an unreadable report store. The panel reads the API directly. Independent Prometheus checks run outside the application and may observe a different point in time. No recent reports can also indicate a configuration or database problem.
 
 When coverage is low, absent or unreadable, expand **Investigate reporting issues** to see checks and a related Prometheus rule name. This is guidance based on the API snapshot. The browser never contacts Alertmanager and cannot verify delivery.
+
+When an operations snapshot expires or a refresh fails, the panel hides the measurements and shows the time of the last successful refresh in this view, if available. Check independent service health and receiver delivery attempts before drawing conclusions from a failed refresh.
